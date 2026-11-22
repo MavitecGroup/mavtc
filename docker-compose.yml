@@ -1,18 +1,20 @@
 services:
   postgres:
     image: postgres:16-alpine
-    container_name: openhub-postgres
+    container_name: mavtc-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_DB: openhub_db
-      POSTGRES_USER: openhub
-      POSTGRES_PASSWORD: openhub_secret
+      POSTGRES_DB: mavtc_db
+      POSTGRES_USER: mavtc
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mavtc_secret}
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
-      - openhub_pgdata:/var/lib/postgresql/data
+      - mavtc_pgdata:/var/lib/postgresql/data
+    networks:
+      - mavtc-net
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U openhub -d openhub_db"]
+      test: ["CMD-SHELL", "pg_isready -U mavtc -d mavtc_db"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -21,16 +23,23 @@ services:
     build:
       context: ./api
       dockerfile: Dockerfile
-    container_name: openhub-api
+    container_name: mavtc-api
     restart: unless-stopped
     environment:
       NODE_ENV: production
       PORT: 3001
-      DATABASE_URL: postgres://openhub:openhub_secret@postgres:5432/openhub_db
-      JWT_SECRET: openhub_jwt_super_secret_key_change_me
-      COOKIE_SECRET: openhub_cookie_secret_change_me
-    ports:
-      - "3001:3001"
+      DATABASE_URL: postgres://mavtc:${POSTGRES_PASSWORD:-mavtc_secret}@postgres:5432/mavtc_db
+      JWT_SECRET: ${JWT_SECRET:-mavtc_jwt_super_secret_key_change_me}
+      COOKIE_SECRET: ${COOKIE_SECRET:-mavtc_cookie_secret_change_me}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      CLOUDFLARE_ZONE_ID: ${CLOUDFLARE_ZONE_ID:-}
+      CLOUDFLARE_BASE_DOMAIN: ${CLOUDFLARE_BASE_DOMAIN:-mavtc.com}
+      CLOUDFLARE_CNAME_TARGET: ${CLOUDFLARE_CNAME_TARGET:-mavtc.com}
+      ASAAS_API_KEY: ${ASAAS_API_KEY:-}
+      ASAAS_BASE_URL: ${ASAAS_BASE_URL:-https://api.asaas.com/v3}
+      ASAAS_WEBHOOK_TOKEN: ${ASAAS_WEBHOOK_TOKEN:-}
+    networks:
+      - mavtc-net
     depends_on:
       postgres:
         condition: service_healthy
@@ -39,12 +48,31 @@ services:
     build:
       context: ./app
       dockerfile: Dockerfile
-    container_name: openhub-app
+    container_name: mavtc-app
     restart: unless-stopped
     ports:
-      - "8080:80"
+      - "127.0.0.1:3001:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - mavtc-net
+      - proxy
     depends_on:
       - api
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.mavtc.rule=Host(`mavtc.com`)"
+      - "traefik.http.routers.mavtc.entrypoints=websecure"
+      - "traefik.http.routers.mavtc.tls=true"
+      - "traefik.http.routers.mavtc.tls.certresolver=letsencrypt"
+      - "traefik.http.services.mavtc.loadbalancer.server.port=80"
 
 volumes:
-  openhub_pgdata:
+  mavtc_pgdata:
+
+networks:
+  mavtc-net:
+    driver: bridge
+  proxy:
+    external: true

@@ -27,13 +27,13 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
       const list = res.tenants || [];
       setTenants(list);
 
-      const savedTenantId = localStorage.getItem('openhub_active_tenant_id');
+      const savedTenantId = localStorage.getItem('mavtc_active_tenant_id');
       const found = list.find((t) => t.id === savedTenantId);
       if (found) {
         setActiveTenantState(found);
       } else if (list.length > 0) {
         setActiveTenantState(list[0]);
-        localStorage.setItem('openhub_active_tenant_id', list[0].id);
+        localStorage.setItem('mavtc_active_tenant_id', list[0].id);
       }
     } catch (e) {
       console.error('[TenantContext] Erro ao buscar tenants', e);
@@ -48,7 +48,7 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   const setActiveTenant = (t: Tenant) => {
     setActiveTenantState(t);
-    localStorage.setItem('openhub_active_tenant_id', t.id);
+    localStorage.setItem('mavtc_active_tenant_id', t.id);
     // Recarrega dados com o novo contexto
     window.location.reload();
   };

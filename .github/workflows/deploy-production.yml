@@ -1,0 +1,23 @@
+name: Deploy Contínuo em Produção (Self-Hosted)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: mavtc-production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Rebuild e Deploy Local
+    runs-on: [self-hosted, production]
+    steps:
+      - name: Checkout do código
+        uses: actions/checkout@v4
+
+      - name: Executar Rebuild e Deploy Local
+        run: |
+          chmod +x scripts/deploy-local.sh
+          ./scripts/deploy-local.sh

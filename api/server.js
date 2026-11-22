@@ -17,19 +17,28 @@ app.use(cookieParser(env.auth.cookieSecret));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true, limit: '10mb' }));
 
+// Rota raiz
+app.get('/', (req, res) => {
+  res.json({
+    status: 'ok',
+    service: 'MAVTC API',
+    health: '/api/health',
+  });
+});
+
 // Rotas da API
 app.use('/api', routes);
 
 // Inicialização do Banco e Servidor
 async function start() {
   try {
-    console.log('[OpenHub API] Conectando ao banco de dados...');
+    console.log('[MAVTC API] Conectando ao banco de dados...');
     await initDb(pool);
     app.listen(env.port, () => {
-      console.log(`[OpenHub API] Servidor rodando com sucesso na porta ${env.port}`);
+      console.log(`[MAVTC API] Servidor rodando com sucesso na porta ${env.port}`);
     });
   } catch (err) {
-    console.error('[OpenHub API] Falha na inicialização:', err);
+    console.error('[MAVTC API] Falha na inicialização:', err);
     process.exit(1);
   }
 }

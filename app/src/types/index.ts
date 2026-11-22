@@ -42,9 +42,10 @@ export interface DesktopShortcut {
   nome: string;
   descricao?: string | null;
   url: string;
-  tipo: 'external' | 'internal';
+  tipo: 'external' | 'same_tab' | 'new_window' | 'internal' | 'internal_gestor' | 'internal_noc';
   icone: string;
   cor_fundo: string;
+  grupo?: string;
   categoria: string;
   ordem: number;
   is_principal: boolean;
@@ -52,3 +53,23 @@ export interface DesktopShortcut {
   created_at?: string;
   updated_at?: string;
 }
+
+export interface WorkspaceAppearanceSettings {
+  headerTheme: 'cyan_neon' | 'purple_cyber' | 'emerald_tech' | 'slate_dark';
+  backgroundStyle: 'obsidian' | 'deep_blue' | 'purple_aurora' | 'emerald_matrix' | 'slate_pro' | 'clean_light';
+  customLogoUrl: string;
+  gridColumns: 'auto' | 4 | 5 | 6 | 7 | 8;
+  shortcutSize: 'sm' | 'md' | 'lg';
+  showShortcutNames: boolean;
+}
+
+export const DEFAULT_APPEANCE: WorkspaceAppearanceSettings = {
+  headerTheme: 'cyan_neon',
+  backgroundStyle: 'obsidian',
+  customLogoUrl: '',
+  gridColumns: 'auto',
+  shortcutSize: 'md',
+  showShortcutNames: true,
+};
+
+export type SectorAccessMap = Record<string, string[]>;

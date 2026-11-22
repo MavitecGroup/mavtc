@@ -27,20 +27,19 @@ async function resolveFavicon(targetUrl) {
     const domain = parsed.hostname.toLowerCase();
     const apexDomain = extractApexDomain(domain);
 
-    // 1. Tentar descoberta profunda com o motor seguro appIconService
+    // 1. Tentar descoberta profunda com o motor seguro appIconService (prioriza SVG, apple-touch-icon e PNGs HD)
     try {
       const icon = await discoverIcon(parsed.origin);
-      if (icon && icon.body) {
-        // Retorna /api/shortcuts/icon-proxy ou a URL direta se encontrada
-        return `${parsed.origin}/favicon.ico`;
+      if (icon && icon.url) {
+        return icon.url;
       }
     } catch (e) {}
 
-    // 2. Fallback de alta fidelidade
+    // 2. Fallback de alta fidelidade (256px)
     if (apexDomain) {
-      return `https://www.google.com/s2/favicons?domain=${apexDomain}&sz=128`;
+      return `https://www.google.com/s2/favicons?domain=${apexDomain}&sz=256`;
     }
-    return `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
+    return `https://www.google.com/s2/favicons?domain=${domain}&sz=256`;
   } catch (err) {
     return 'globe';
   }
@@ -92,7 +91,7 @@ async function listShortcuts(req, res) {
 
 // POST /api/shortcuts -> Cria um atalho
 async function createShortcut(req, res) {
-  const { nome, descricao, url, tipo, icone, cor_fundo, categoria, is_principal } = req.body || {};
+  const { nome, descricao, url, tipo, icone, cor_fundo, grupo, categoria, is_principal } = req.body || {};
   if (!nome || !url) {
     return res.status(400).json({ error: 'Nome e URL são obrigatórios' });
   }
@@ -114,9 +113,9 @@ async function createShortcut(req, res) {
     }
 
     const result = await pool.query(
-      `INSERT INTO desktop_shortcuts (tenant_id, user_id, nome, descricao, url, tipo, icone, cor_fundo, categoria, is_principal, ordem)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, (
-         SELECT COALESCE(MAX(ordem), 0) + 1 FROM desktop_shortcuts WHERE tenant_id = $1 AND is_principal = $10 AND user_id IS NOT DISTINCT FROM $2
+      `INSERT INTO desktop_shortcuts (tenant_id, user_id, nome, descricao, url, tipo, icone, cor_fundo, grupo, categoria, is_principal, ordem)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, (
+         SELECT COALESCE(MAX(ordem), 0) + 1 FROM desktop_shortcuts WHERE tenant_id = $1 AND is_principal = $11 AND user_id IS NOT DISTINCT FROM $2
        ))
        RETURNING *`,
       [
@@ -128,7 +127,8 @@ async function createShortcut(req, res) {
         tipo || 'external',
         finalIcone || 'globe',
         cor_fundo || '#0284c7',
-        categoria?.trim() || 'Geral',
+        (grupo?.trim() || 'Geral').slice(0, 64),
+        (categoria?.trim() || 'Geral').slice(0, 64),
         isPrincipal,
       ]
     );
@@ -143,7 +143,7 @@ async function createShortcut(req, res) {
 // PUT /api/shortcuts/:id -> Atualiza um atalho
 async function updateShortcut(req, res) {
   const { id } = req.params;
-  const { nome, descricao, url, tipo, icone, cor_fundo, categoria, ordem } = req.body || {};
+  const { nome, descricao, url, tipo, icone, cor_fundo, grupo, categoria, ordem } = req.body || {};
   const isAdmin = ['SUPER_ADMIN', 'TENANT_ADMIN'].includes(req.user.role);
 
   try {
@@ -177,10 +177,11 @@ async function updateShortcut(req, res) {
            tipo = COALESCE($4, tipo),
            icone = COALESCE($5, icone),
            cor_fundo = COALESCE($6, cor_fundo),
-           categoria = COALESCE($7, categoria),
-           ordem = COALESCE($8, ordem),
+           grupo = COALESCE($7, grupo),
+           categoria = COALESCE($8, categoria),
+           ordem = COALESCE($9, ordem),
            updated_at = NOW()
-       WHERE id = $9
+       WHERE id = $10
        RETURNING *`,
       [
         nome?.trim(),
@@ -189,7 +190,8 @@ async function updateShortcut(req, res) {
         tipo,
         finalIcone,
         cor_fundo,
-        categoria?.trim(),
+        grupo !== undefined ? (grupo?.trim() || 'Geral').slice(0, 64) : null,
+        categoria !== undefined ? (categoria?.trim() || 'Geral').slice(0, 64) : null,
         ordem !== undefined ? Number(ordem) : null,
         id,
       ]
@@ -233,10 +235,84 @@ async function deleteShortcut(req, res) {
   }
 }
 
+// POST /api/shortcuts/import -> Importa favoritos em lote (ex: Google Chrome)
+async function importShortcuts(req, res) {
+  const { items, is_principal } = req.body || {};
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Lista de favoritos vazia ou inválida' });
+  }
+  if (items.length > 500) {
+    return res.status(400).json({ error: 'Limite máximo de 500 favoritos por importação' });
+  }
+
+  const isPrincipal = Boolean(is_principal);
+  const isAdmin = ['SUPER_ADMIN', 'TENANT_ADMIN'].includes(req.user.role);
+  if (isPrincipal && !isAdmin) {
+    return res.status(403).json({ error: 'Apenas administradores podem importar atalhos para a área da empresa' });
+  }
+
+  const tenantId = req.user.tenantId;
+  const userId = isPrincipal ? null : req.user.id;
+  const client = await pool.connect();
+
+  try {
+    await client.query('BEGIN');
+
+    const maxRes = await client.query(
+      `SELECT COALESCE(MAX(ordem), 0) AS max_ordem
+       FROM desktop_shortcuts
+       WHERE tenant_id = $1 AND is_principal = $2 AND user_id IS NOT DISTINCT FROM $3`,
+      [tenantId, isPrincipal, userId]
+    );
+    let nextOrdem = Number(maxRes.rows[0]?.max_ordem || 0) + 1;
+
+    const created = [];
+    for (const rawItem of items) {
+      const rawUrl = typeof rawItem?.url === 'string' ? rawItem.url.trim() : '';
+      if (!rawUrl || (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://'))) {
+        continue;
+      }
+
+      const nome = typeof rawItem?.nome === 'string' ? rawItem.nome.trim().slice(0, 128) : '';
+      const grupo = (typeof rawItem?.grupo === 'string' && rawItem.grupo.trim() ? rawItem.grupo.trim() : 'Geral').slice(0, 64);
+      const categoria = (typeof rawItem?.categoria === 'string' && rawItem.categoria.trim() ? rawItem.categoria.trim() : 'Chrome').slice(0, 64);
+
+      let icone = typeof rawItem?.icone === 'string' ? rawItem.icone.trim() : '';
+      if (!icone || icone === 'globe' || (!icone.startsWith('http://') && !icone.startsWith('https://') && !icone.startsWith('data:image/'))) {
+        try {
+          const parsed = safeUrl(rawUrl);
+          const apex = extractApexDomain(parsed.hostname.toLowerCase()) || parsed.hostname.toLowerCase();
+          icone = `https://www.google.com/s2/favicons?domain=${apex}&sz=128`;
+        } catch {
+          icone = 'globe';
+        }
+      }
+
+      const insertRes = await client.query(
+        `INSERT INTO desktop_shortcuts (tenant_id, user_id, nome, descricao, url, tipo, icone, cor_fundo, grupo, categoria, is_principal, ordem)
+         VALUES ($1, $2, $3, $4, $5, 'external', $6, '#0284c7', $7, $8, $9, $10)
+         RETURNING *`,
+        [tenantId, userId, nome, null, rawUrl, icone, grupo, categoria, isPrincipal, nextOrdem++]
+      );
+      created.push(insertRes.rows[0]);
+    }
+
+    await client.query('COMMIT');
+    return res.status(201).json({ success: true, count: created.length, shortcuts: created });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('[SHORTCUTS:import]', err);
+    return res.status(500).json({ error: 'Erro ao importar favoritos' });
+  } finally {
+    client.release();
+  }
+}
+
 module.exports = {
   getFavicon,
   listShortcuts,
   createShortcut,
+  importShortcuts,
   updateShortcut,
   deleteShortcut,
 };

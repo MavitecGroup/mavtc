@@ -30,20 +30,43 @@ function ProtectedRoute({ children, adminOnly = false }: { children: React.React
   return <>{children}</>;
 }
 
+function OpenWorkspaceRoute({ children }: { children: React.ReactNode }) {
+  const { loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-sky-500">
+        <Loader2 className="w-8 h-8 animate-spin" />
+      </div>
+    );
+  }
+
+  return <>{children}</>;
+}
+
 export function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Login initialMode="register" />} />
 
       <Route
         path="/"
         element={
-          <ProtectedRoute>
+          <OpenWorkspaceRoute>
+            <DesktopWorkspace />
+          </OpenWorkspaceRoute>
+        }
+      />
+
+      <Route
+        path="/admin"
+        element={
+          <OpenWorkspaceRoute>
             <AppLayout />
-          </ProtectedRoute>
+          </OpenWorkspaceRoute>
         }
       >
-        <Route index element={<DesktopWorkspace />} />
         <Route
           path="users"
           element={
@@ -62,6 +85,58 @@ export function App() {
         />
         <Route
           path="tenants"
+          element={
+            <ProtectedRoute adminOnly>
+              <Tenants />
+            </ProtectedRoute>
+          }
+        />
+      </Route>
+
+      <Route
+        path="/users"
+        element={
+          <OpenWorkspaceRoute>
+            <AppLayout />
+          </OpenWorkspaceRoute>
+        }
+      >
+        <Route
+          index
+          element={
+            <ProtectedRoute adminOnly>
+              <Users />
+            </ProtectedRoute>
+          }
+        />
+      </Route>
+      <Route
+        path="/profiles"
+        element={
+          <OpenWorkspaceRoute>
+            <AppLayout />
+          </OpenWorkspaceRoute>
+        }
+      >
+        <Route
+          index
+          element={
+            <ProtectedRoute adminOnly>
+              <Profiles />
+            </ProtectedRoute>
+          }
+        />
+      </Route>
+      <Route
+        path="/tenants"
+        element={
+          <OpenWorkspaceRoute>
+            <AppLayout />
+          </OpenWorkspaceRoute>
+        }
+      >
+        <Route
+          index
           element={
             <ProtectedRoute adminOnly>
               <Tenants />

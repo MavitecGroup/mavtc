@@ -45,10 +45,17 @@ function pageLinks(html,pageUrl) {
     if(!attrs.href)continue;
     let href;try{href=safeUrl(attrs.href,base).href;}catch{continue;}
     const rel=(attrs.rel||'').toLowerCase().split(/\s+/);
-    if(rel.includes('icon')||rel.includes('apple-touch-icon'))icons.push(href);
+    if(rel.includes('icon')||rel.includes('apple-touch-icon')){
+      const isSvg = href.toLowerCase().includes('.svg') || (attrs.type||'').includes('svg');
+      const isApple = rel.includes('apple-touch-icon');
+      const sizeNum = parseInt(attrs.sizes || '', 10) || (isApple ? 180 : 0);
+      const score = isSvg ? 1000 : isApple ? 500 + sizeNum : sizeNum;
+      icons.push({ href, score });
+    }
     if(rel.includes('manifest'))manifests.push(href);
   }
-  return {icons:[...new Set(icons)].slice(0,6),manifests:[...new Set(manifests)].slice(0,3)};
+  const sortedIcons = [...new Map(icons.sort((a,b)=>b.score-a.score).map(i=>[i.href,i.href])).values()].slice(0,6);
+  return {icons:sortedIcons,manifests:[...new Set(manifests)].slice(0,3)};
 }
 function imageType(body,type) {
   if(body.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return 'image/png';
@@ -64,23 +71,23 @@ async function discoverIcon(origin,fetcher=requestPublic) {
   const resource=(...args)=>{if(Date.now()-started>20000)throw new Error('Busca excedeu o prazo');return fetcher(...args);};
   const candidates=[];let links={icons:[],manifests:[]};
   try{const page=await resource(origin,256*1024);links=pageLinks(page.body.toString(),page.url||origin);candidates.push(...links.icons);}catch{}
-  async function tryImages(values){for(const value of values){try{const file=await resource(value,512*1024);const type=imageType(file.body,file.type);if(type)return {body:file.body,type};}catch{}}return null;}
+  async function tryImages(values){for(const value of values){try{const file=await resource(value,512*1024);const type=imageType(file.body,file.type);if(type)return {body:file.body,type,url:file.url||value};}catch{}}return null;}
   let icon=await tryImages(candidates);if(icon)return icon;
-  // Many SPA templates publish a generic framework icon in their manifest while
-  // keeping the product favicon under assets/favicon. Prefer real favicon files.
-  const conventional=[
-    '/favicon.ico','/assets/favicon/favicon.ico','/favicon.png','/assets/favicon/favicon.png',
-    '/favicon.svg','/assets/favicon/favicon.svg','/apple-touch-icon.png','/assets/favicon/apple-touch-icon.png',
-  ].map(path=>new URL(path,origin).href);
-  icon=await tryImages(conventional);if(icon)return icon;
   for(const href of links.manifests){
     try{
       const file=await resource(href,128*1024);const manifest=JSON.parse(file.body.toString());
       const icons=Array.isArray(manifest.icons)?manifest.icons:[];
-      const urls=icons.filter(item=>typeof item.src==='string').sort((a,b)=>Math.abs((parseInt(a.sizes,10)||192)-96)-Math.abs((parseInt(b.sizes,10)||192)-96)).slice(0,3).flatMap(item=>{try{return [safeUrl(item.src,file.url||href).href];}catch{return [];}});
+      const urls=icons.filter(item=>typeof item.src==='string').sort((a,b)=>(parseInt(b.sizes,10)||0)-(parseInt(a.sizes,10)||0)).slice(0,3).flatMap(item=>{try{return [safeUrl(item.src,file.url||href).href];}catch{return [];}});
       icon=await tryImages(urls);if(icon)return icon;
     }catch{}
   }
+  const conventional=[
+    '/apple-touch-icon.png','/assets/favicon/apple-touch-icon.png',
+    '/favicon.svg','/assets/favicon/favicon.svg',
+    '/favicon.png','/assets/favicon/favicon.png',
+    '/favicon.ico','/assets/favicon/favicon.ico',
+  ].map(path=>new URL(path,origin).href);
+  icon=await tryImages(conventional);if(icon)return icon;
   return null;
 }
 const cache=new Map(),pending=new Map();

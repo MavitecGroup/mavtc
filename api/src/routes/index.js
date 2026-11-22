@@ -6,15 +6,17 @@ const shortcutRoutes = require('./shortcutRoutes');
 const userRoutes = require('./userRoutes');
 const profileRoutes = require('./profileRoutes');
 const tenantRoutes = require('./tenantRoutes');
+const webhookRoutes = require('./webhookRoutes');
 
 router.use('/auth', authRoutes);
 router.use('/shortcuts', shortcutRoutes);
 router.use('/users', userRoutes);
 router.use('/profiles', profileRoutes);
 router.use('/tenants', tenantRoutes);
+router.use('/webhooks', webhookRoutes);
 
 router.get('/health', (req, res) => {
-  res.json({ status: 'ok', service: 'OpenHub API', timestamp: new Date() });
+  res.json({ status: 'ok', service: 'MAVTC API', timestamp: new Date() });
 });
 
 module.exports = router;

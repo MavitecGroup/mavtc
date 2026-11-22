@@ -4,13 +4,12 @@ import {
   Users,
   Shield,
   Building2,
-  Sun,
-  Moon,
   LogOut,
+  LogIn,
+  UserPlus,
   ChevronDown,
 } from 'lucide-react';
 import { useAuth } from '../../store/AuthContext';
-import { useTheme } from '../../store/ThemeContext';
 import { useTenant } from '../../store/TenantContext';
 import { cn } from '../../lib/utils';
 
@@ -18,7 +17,6 @@ export function Header() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, logout, isAdmin, isSuperAdmin } = useAuth();
-  const { theme, toggleTheme } = useTheme();
   const { tenants, activeTenant, setActiveTenant } = useTenant();
 
   const navItems = [
@@ -29,7 +27,7 @@ export function Header() {
   ];
 
   return (
-    <header className="sticky top-0 z-40 w-full border-b border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md">
+    <header className="sticky top-0 z-40 w-full border-b border-cyan-400/40 bg-gradient-to-r from-[#071530]/95 via-[#0b234d]/95 to-[#081a3a]/95 backdrop-blur-md shadow-[0_4px_24px_-4px_rgba(34,211,238,0.35)]">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
         {/* Lado Esquerdo: Marca & Seletor de Tenant */}
         <div className="flex items-center gap-6">
@@ -37,17 +35,16 @@ export function Header() {
             onClick={() => navigate('/')}
             className="flex items-center gap-2.5 cursor-pointer select-none group"
           >
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-sky-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-sky-500/20 group-hover:scale-105 transition-transform">
-              <Grid className="w-5 h-5" />
-            </div>
-            <div>
-              <span className="font-extrabold text-base tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5">
-                OpenHub
-                <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded-md bg-sky-100 dark:bg-sky-950/80 text-sky-600 dark:text-sky-400 border border-sky-200 dark:border-sky-800">
-                  B2B
-                </span>
-              </span>
-            </div>
+            <img
+              src="/assets/mavtc-icon.png"
+              alt="MAVTC"
+              className="h-9 w-9 object-contain group-hover:scale-105 transition-transform"
+            />
+            <img
+              src="/assets/mavtc-wordmark.png"
+              alt="MAVTC Workspace Hub"
+              className="h-8 object-contain"
+            />
           </div>
 
           {/* Seletor de Empresa (Multi-tenant B2B2B) */}
@@ -103,34 +100,45 @@ export function Header() {
           })}
         </nav>
 
-        {/* Lado Direito: Tema + Usuário + Logout */}
+        {/* Lado Direito: Usuário + Logout */}
         <div className="flex items-center gap-2.5">
-          <button
-            onClick={toggleTheme}
-            title={theme === 'dark' ? 'Modo Claro' : 'Modo Escuro'}
-            className="p-2 rounded-xl border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-400 transition-colors cursor-pointer"
-          >
-            {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
+          {user ? (
+            <div className="flex items-center gap-2 pl-2 border-l border-slate-200 dark:border-slate-800">
+              <div className="text-right hidden sm:block">
+                <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate max-w-[140px]">
+                  {user.name}
+                </div>
+                <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium truncate max-w-[140px]">
+                  {user.role === 'SUPER_ADMIN' ? 'Super Admin' : user.position || 'Colaborador'}
+                </div>
+              </div>
 
-          <div className="flex items-center gap-2 pl-2 border-l border-slate-200 dark:border-slate-800">
-            <div className="text-right hidden sm:block">
-              <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate max-w-[140px]">
-                {user?.name}
-              </div>
-              <div className="text-[10px] text-slate-500 dark:text-slate-400 font-medium truncate max-w-[140px]">
-                {user?.role === 'SUPER_ADMIN' ? 'Super Admin' : user?.position || 'Colaborador'}
-              </div>
+              <button
+                onClick={logout}
+                title="Sair do MAVTC"
+                className="p-2 rounded-xl text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
             </div>
-
-            <button
-              onClick={logout}
-              title="Sair do OpenHub"
-              className="p-2 rounded-xl text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-colors cursor-pointer"
-            >
-              <LogOut className="w-4 h-4" />
-            </button>
-          </div>
+          ) : (
+            <div className="flex items-center gap-2 pl-2 border-l border-slate-200 dark:border-slate-800">
+              <button
+                onClick={() => navigate('/login')}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Entrar</span>
+              </button>
+              <button
+                onClick={() => navigate('/register')}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-xs transition-colors cursor-pointer"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Criar Conta</span>
+              </button>
+            </div>
+          )}
         </div>
       </div>
     </header>

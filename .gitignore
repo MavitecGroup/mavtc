@@ -22,7 +22,7 @@ yarn-error.log*
 
 # Dados do Docker
 pgdata/
-openhub_pgdata/
+mavtc_pgdata/
 
 # Sistema Operacional
 .DS_Store

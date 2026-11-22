@@ -6,7 +6,7 @@ async function listUsers(req, res) {
   try {
     const tenantId = req.user.tenantId;
     const result = await pool.query(
-      `SELECT id, tenant_id, full_name, email, role, phone, position, is_active, avatar_url, created_at, updated_at
+      `SELECT id, tenant_id, full_name, full_name AS name, email, role, phone, position, is_active, avatar_url, created_at, updated_at
        FROM users
        WHERE tenant_id = $1
        ORDER BY created_at DESC`,
@@ -41,7 +41,7 @@ async function createUser(req, res) {
     const result = await pool.query(
       `INSERT INTO users (tenant_id, full_name, email, password_hash, role, phone, position, is_active)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-       RETURNING id, tenant_id, full_name, email, role, phone, position, is_active, avatar_url, created_at`,
+       RETURNING id, tenant_id, full_name, full_name AS name, email, role, phone, position, is_active, avatar_url, created_at`,
       [
         tenantId,
         full_name.trim(),
@@ -88,7 +88,7 @@ async function updateUser(req, res) {
            password_hash = COALESCE($6, password_hash),
            updated_at = NOW()
        WHERE id = $7 AND tenant_id = $8
-       RETURNING id, tenant_id, full_name, email, role, phone, position, is_active, avatar_url, updated_at`,
+       RETURNING id, tenant_id, full_name, full_name AS name, email, role, phone, position, is_active, avatar_url, updated_at`,
       [
         full_name?.trim(),
         role,

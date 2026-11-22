@@ -59,8 +59,9 @@ export function Users() {
   const filteredUsers = users.filter((u) => {
     if (!search.trim()) return true;
     const q = search.toLowerCase();
+    const displayName = u.name || (u as any).full_name || '';
     return (
-      u.name.toLowerCase().includes(q) ||
+      displayName.toLowerCase().includes(q) ||
       u.email.toLowerCase().includes(q) ||
       u.position?.toLowerCase().includes(q) ||
       u.role.toLowerCase().includes(q)
@@ -119,7 +120,7 @@ export function Users() {
 
   const handleOpenEdit = (u: User) => {
     setEditingUser(u);
-    setFullName(u.name);
+    setFullName(u.name || (u as any).full_name || '');
     setEmail(u.email);
     setRole(u.role);
     setPhone(u.phone || '');
@@ -223,10 +224,10 @@ export function Users() {
                     <td className="py-4 px-6">
                       <div className="flex items-center gap-3">
                         <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-sky-500 to-indigo-500 flex items-center justify-center text-white font-bold text-xs shadow-xs">
-                          {u.name.substring(0, 2).toUpperCase()}
+                          {(u.name || (u as any).full_name || u.email || 'U').substring(0, 2).toUpperCase()}
                         </div>
                         <div>
-                          <div className="font-bold text-slate-900 dark:text-white">{u.name}</div>
+                          <div className="font-bold text-slate-900 dark:text-white">{u.name || (u as any).full_name || u.email}</div>
                           <div className="text-[11px] text-slate-400 dark:text-slate-500">{u.email}</div>
                         </div>
                       </div>
@@ -269,7 +270,7 @@ export function Users() {
                         {u.id !== currentUser?.id && (
                           <button
                             onClick={() => {
-                              if (confirm(`Tem certeza que deseja remover o usuário ${u.name}?`)) {
+                              if (confirm(`Tem certeza que deseja remover o usuário ${u.name || (u as any).full_name || u.email}?`)) {
                                 deleteMutation.mutate(u.id);
                               }
                             }}

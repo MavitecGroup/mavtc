@@ -1,7 +1,7 @@
 {
-  "name": "openhub-api",
+  "name": "mavtc-api",
   "version": "1.0.0",
-  "description": "OpenHub API - Enterprise B2B2B App Launcher and Workspace Portal",
+  "description": "MAVTC API - Enterprise B2B2B App Launcher and Workspace Portal",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

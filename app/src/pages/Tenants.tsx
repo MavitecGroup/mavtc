@@ -167,7 +167,7 @@ export function Tenants() {
 
                 <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-400">
                   <span>Isolamento Ativo</span>
-                  <span>OpenHub Tenant</span>
+                  <span>MAVTC Tenant</span>
                 </div>
               </div>
             );

@@ -16,7 +16,7 @@ async function createSession(userId) {
 }
 
 async function authenticate(req, res, next) {
-  const token = req.cookies?.openhub_session || req.headers.authorization?.replace(/^Bearer\s+/i, '');
+  const token = req.cookies?.mavtc_session || req.headers.authorization?.replace(/^Bearer\s+/i, '');
   if (!token) {
     return res.status(401).json({ error: 'Não autenticado' });
   }

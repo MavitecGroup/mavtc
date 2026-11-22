@@ -1,6 +1,6 @@
-# OpenHub — Enterprise B2B2B App Launcher & Workspace Portal
+# MAVTC — Enterprise B2B2B App Launcher & Workspace Portal
 
-OpenHub é uma plataforma corporativa multi-empresa (B2B2B) inspirada no conceito de startpages como o **Dashy**, porém desenhada especificamente para **ambientes corporativos, provedores MSP e organizações multi-cliente**.
+MAVTC é uma plataforma corporativa multi-empresa (B2B2B) inspirada no conceito de startpages como o **Dashy**, porém desenhada especificamente para **ambientes corporativos, provedores MSP e organizações multi-cliente**.
 
 ---
 
@@ -39,7 +39,7 @@ OpenHub é uma plataforma corporativa multi-empresa (B2B2B) inspirada no conceit
 
 ## Credenciais Padrão de Primeiro Acesso
 
-* **E-mail:** `admin@openhub.local`
+* **E-mail:** `admin@mavtc.local`
 * **Senha:** `admin123456`
 * **Perfil:** `SUPER_ADMIN` (Acesso irrestrito a todas as empresas e configurações)
 
@@ -48,7 +48,7 @@ OpenHub é uma plataforma corporativa multi-empresa (B2B2B) inspirada no conceit
 ## Como Rodar via Docker Compose (Recomendado)
 
 ```bash
-# Na raiz do projeto openhub:
+# Na raiz do projeto mavtc:
 docker compose up -d --build
 ```
 

@@ -15,10 +15,25 @@ async function initDb(pool) {
         name VARCHAR(128) NOT NULL,
         slug VARCHAR(64) UNIQUE NOT NULL,
         logo_url TEXT,
+        subdomain VARCHAR(64),
+        custom_domain VARCHAR(255),
+        custom_domain_paid BOOLEAN DEFAULT FALSE,
+        cloudflare_record_id VARCHAR(128),
+        cloudflare_hostname_id VARCHAR(128),
+        domain_status VARCHAR(32) DEFAULT 'unconfigured',
         is_active BOOLEAN DEFAULT TRUE,
         created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
       );
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS subdomain VARCHAR(64);
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS custom_domain VARCHAR(255);
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS custom_domain_paid BOOLEAN DEFAULT FALSE;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS cloudflare_record_id VARCHAR(128);
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS cloudflare_hostname_id VARCHAR(128);
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS domain_status VARCHAR(32) DEFAULT 'unconfigured';
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS asaas_customer_id VARCHAR(64);
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS asaas_payment_id VARCHAR(64);
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS asaas_payment_url TEXT;
     `);
 
     // 3. Tabela de Perfis & Permissões (RBAC)
@@ -78,6 +93,7 @@ async function initDb(pool) {
         tipo VARCHAR(32) NOT NULL DEFAULT 'external',
         icone TEXT DEFAULT 'globe',
         cor_fundo VARCHAR(64) DEFAULT '#0284c7',
+        grupo VARCHAR(64) DEFAULT 'Geral',
         categoria VARCHAR(64) DEFAULT 'Geral',
         ordem INTEGER DEFAULT 0,
         is_principal BOOLEAN DEFAULT FALSE,
@@ -85,6 +101,7 @@ async function initDb(pool) {
         created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
         updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
       );
+      ALTER TABLE desktop_shortcuts ADD COLUMN IF NOT EXISTS grupo VARCHAR(64) DEFAULT 'Geral';
       CREATE INDEX IF NOT EXISTS idx_shortcuts_tenant ON desktop_shortcuts(tenant_id);
       CREATE INDEX IF NOT EXISTS idx_shortcuts_user ON desktop_shortcuts(user_id);
       CREATE INDEX IF NOT EXISTS idx_shortcuts_principal ON desktop_shortcuts(is_principal);
@@ -156,18 +173,18 @@ async function initDb(pool) {
     }
 
     // 3. Usuário Administrador Padrão
-    const adminEmail = 'admin@openhub.local';
+    const adminEmail = 'admin@mavtc.local';
     const userRes = await client.query(`SELECT id FROM users WHERE email = $1`, [adminEmail]);
     let adminUserId;
     if (userRes.rows.length === 0) {
       const hash = await bcrypt.hash('admin123456', 10);
       const insUser = await client.query(`
         INSERT INTO users (tenant_id, full_name, email, password_hash, role, position)
-        VALUES ($1, 'Administrador OpenHub', $2, $3, 'SUPER_ADMIN', 'Tech Lead')
+        VALUES ($1, 'Administrador MAVTC', $2, $3, 'SUPER_ADMIN', 'Tech Lead')
         RETURNING id;
       `, [tenantId, adminEmail, hash]);
       adminUserId = insUser.rows[0].id;
-      console.log('[DB Seed] Usuário admin padrão criado: admin@openhub.local / admin123456');
+      console.log('[DB Seed] Usuário admin padrão criado: admin@mavtc.local / admin123456');
     } else {
       adminUserId = userRes.rows[0].id;
     }
@@ -176,7 +193,7 @@ async function initDb(pool) {
     const shortcutsCount = await client.query(`SELECT COUNT(*) FROM desktop_shortcuts WHERE tenant_id = $1 AND is_principal = TRUE`, [tenantId]);
     if (parseInt(shortcutsCount.rows[0].count, 10) === 0) {
       const presets = [
-        { nome: 'OpenHub Docs', desc: 'Base de conhecimento e documentações', url: 'https://github.com/mavitecgroup', icone: 'globe', cor: '#0284c7', cat: 'Geral', ordem: 1 },
+        { nome: 'MAVTC Docs', desc: 'Base de conhecimento e documentações', url: 'https://github.com/mavitecgroup', icone: 'globe', cor: '#0284c7', cat: 'Geral', ordem: 1 },
         { nome: 'Conta Azul', desc: 'Gestão Financeira & ERP', url: 'https://app.contaazul.com', icone: 'https://www.google.com/s2/favicons?domain=contaazul.com&sz=128', cor: '#00afef', cat: 'Gestão & ERP', ordem: 2 },
         { nome: 'Zabbix Monitor', desc: 'Monitoramento de Infraestrutura e Redes', url: 'https://zabbix.com', icone: 'zabbix', cor: '#d40000', cat: 'Monitoramento & Redes', ordem: 3 },
         { nome: 'Grafana Cockpit', desc: 'Dashboards Executivos de TI', url: 'https://grafana.com', icone: 'grafana', cor: '#f05a28', cat: 'Monitoramento & Redes', ordem: 4 },
