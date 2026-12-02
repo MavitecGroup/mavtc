@@ -70,5 +70,26 @@
         }
       );
     }
+
+    if (data.type === 'MAVTC_EXT_SYNC_SESSION') {
+      chrome.runtime.sendMessage(
+        {
+          type: 'SYNC_SESSION',
+          token: data.token,
+          user: data.user,
+          serverUrl: window.location.origin,
+        },
+        (resp) => {
+          window.postMessage(
+            {
+              type: 'MAVTC_EXT_SYNC_RESULT',
+              requestId: data.requestId,
+              ok: Boolean(resp?.ok),
+            },
+            window.location.origin
+          );
+        }
+      );
+    }
   });
 })();

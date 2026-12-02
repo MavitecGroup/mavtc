@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MAVTC Auto-Login & Cofre",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Mavitec (contato@mavi.tec.br)",
   "description": "Abra seus aplicativos do portal MAVTC com 1 clique e faça login automático usando suas credenciais criptografadas.",
   "homepage_url": "https://mavi.tec.br",

@@ -7,19 +7,15 @@ import {
   Pencil,
   Trash2,
   Lock,
-  Check,
   X,
   Loader2,
-  Sliders,
 } from 'lucide-react';
 import { profileService } from '../services/profileService';
-import { useAuth } from '../store/AuthContext';
 import { useTenant } from '../store/TenantContext';
 import type { Profile } from '../types';
 
 export function Profiles() {
   const queryClient = useQueryClient();
-  const { isSuperAdmin } = useAuth();
   const { activeTenant } = useTenant();
 
   const [modalOpen, setModalOpen] = useState(false);

@@ -84,3 +84,39 @@ export function openTabGroupWithExtension(
     );
   });
 }
+
+export function syncSessionToExtension(payload: {
+  token: string;
+  user: { id: string; tenantId: string; name: string; email: string; role?: string };
+  serverUrl?: string;
+}): Promise<{ ok: boolean }> {
+  return new Promise((resolve) => {
+    const requestId = `sync_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const timer = setTimeout(() => {
+      window.removeEventListener('message', onResult);
+      resolve({ ok: false });
+    }, 1500);
+
+    function onResult(event: MessageEvent) {
+      if (event.source !== window || event.origin !== window.location.origin) return;
+      const data = event.data;
+      if (data?.type === 'MAVTC_EXT_SYNC_RESULT' && data.requestId === requestId) {
+        clearTimeout(timer);
+        window.removeEventListener('message', onResult);
+        resolve({ ok: Boolean(data.ok) });
+      }
+    }
+
+    window.addEventListener('message', onResult);
+    window.postMessage(
+      {
+        type: 'MAVTC_EXT_SYNC_SESSION',
+        requestId,
+        token: payload.token,
+        user: payload.user,
+        serverUrl: payload.serverUrl || window.location.origin,
+      },
+      window.location.origin
+    );
+  });
+}

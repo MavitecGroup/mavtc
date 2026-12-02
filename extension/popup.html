@@ -34,6 +34,10 @@
             <span>Senha</span>
             <input type="password" id="password" required placeholder="Sua senha única do MAVTC" />
           </label>
+          <label id="totpGroup" class="hidden">
+            <span>Código 2FA (6 dígitos)</span>
+            <input type="text" id="totpCode" inputmode="numeric" maxlength="6" placeholder="000000" />
+          </label>
           <div id="loginError" class="error hidden"></div>
           <button type="submit" id="loginSubmit" class="btn-primary">Conectar ao Cofre</button>
         </form>
@@ -49,6 +53,15 @@
         <button id="fillCurrentBtn" class="btn-accent hidden">
           ⚡ Preencher Aba Atual
         </button>
+
+        <div class="quick-tools">
+          <button type="button" id="captureTabBtn" class="btn-tool" title="Salvar login preenchido na aba atual">
+            💾 Salvar login da aba
+          </button>
+          <button type="button" id="genPwdBtn" class="btn-tool" title="Gerar senha forte e copiar">
+            🎲 Gerar senha
+          </button>
+        </div>
 
         <input
           type="search"

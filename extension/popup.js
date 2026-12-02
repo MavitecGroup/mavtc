@@ -6,12 +6,16 @@ const loginError = document.getElementById('loginError');
 const serverUrlInput = document.getElementById('serverUrl');
 const emailInput = document.getElementById('email');
 const passwordInput = document.getElementById('password');
+const totpGroup = document.getElementById('totpGroup');
+const totpInput = document.getElementById('totpCode');
 const userNameEl = document.getElementById('userName');
 const serverBadgeEl = document.getElementById('serverBadge');
 const searchInput = document.getElementById('searchInput');
 const shortcutList = document.getElementById('shortcutList');
 const statusMsg = document.getElementById('statusMsg');
 const fillCurrentBtn = document.getElementById('fillCurrentBtn');
+const captureTabBtn = document.getElementById('captureTabBtn');
+const genPwdBtn = document.getElementById('genPwdBtn');
 
 let allShortcuts = [];
 let matchedCurrentShortcut = null;
@@ -35,6 +39,54 @@ function getDomain(url) {
   } catch {
     return '';
   }
+}
+
+function generateStrongPassword(length = 18) {
+  const pools = [
+    'ABCDEFGHJKLMNPQRSTUVWXYZ',
+    'abcdefghijkmnopqrstuvwxyz',
+    '23456789',
+    '!@#$%&*-_=+?',
+  ];
+  const all = pools.join('');
+  const rand = (max) => {
+    const arr = new Uint32Array(1);
+    crypto.getRandomValues(arr);
+    return arr[0] % max;
+  };
+  const chars = pools.map((p) => p[rand(p.length)]);
+  while (chars.length < length) chars.push(all[rand(all.length)]);
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = rand(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
+}
+
+function copyFieldFromVault(shortcut, field) {
+  chrome.runtime.sendMessage({ type: 'GET_CREDENTIAL', shortcutId: shortcut.id }, async (resp) => {
+    if (chrome.runtime.lastError || !resp?.ok) {
+      showStatus(resp?.error || 'Erro ao buscar credencial', true);
+      return;
+    }
+    const c = resp.credential || {};
+    const val =
+      field === 'login' ? c.login : field === 'password' ? c.password : c.totpCode;
+    if (!val) {
+      showStatus(
+        field === 'totp' ? 'Sem código 2FA cadastrado neste atalho.' : `Campo ${field} vazio.`,
+        true
+      );
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(val);
+      const label = field === 'login' ? 'Usuário' : field === 'password' ? 'Senha' : `2FA (${val})`;
+      showStatus(`${label} de ${shortcut.nome} copiado!`);
+    } catch {
+      showStatus('Não foi possível copiar para a área de transferência.', true);
+    }
+  });
 }
 
 function renderList(filter = '') {
@@ -69,14 +121,53 @@ function renderList(filter = '') {
     urlEl.className = 'item-url';
     urlEl.textContent = getDomain(s.url) || s.url || '';
 
+    info.appendChild(nameEl);
+    info.appendChild(urlEl);
+
+    const actions = document.createElement('div');
+    actions.className = 'item-actions';
+
+    const copyUserBtn = document.createElement('button');
+    copyUserBtn.type = 'button';
+    copyUserBtn.className = 'mini-btn';
+    copyUserBtn.title = 'Copiar Usuário';
+    copyUserBtn.textContent = '👤';
+    copyUserBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      copyFieldFromVault(s, 'login');
+    });
+
+    const copyPassBtn = document.createElement('button');
+    copyPassBtn.type = 'button';
+    copyPassBtn.className = 'mini-btn';
+    copyPassBtn.title = 'Copiar Senha';
+    copyPassBtn.textContent = '🔑';
+    copyPassBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      copyFieldFromVault(s, 'password');
+    });
+
+    const copyTotpBtn = document.createElement('button');
+    copyTotpBtn.type = 'button';
+    copyTotpBtn.className = 'mini-btn';
+    copyTotpBtn.title = 'Copiar Código 2FA (TOTP)';
+    copyTotpBtn.textContent = '🛡️';
+    copyTotpBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      copyFieldFromVault(s, 'totp');
+    });
+
     const actionEl = document.createElement('span');
     actionEl.className = 'item-action';
     actionEl.textContent = 'Entrar →';
 
-    info.appendChild(nameEl);
-    info.appendChild(urlEl);
+    actions.appendChild(copyUserBtn);
+    actions.appendChild(copyPassBtn);
+    actions.appendChild(copyTotpBtn);
+    actions.appendChild(actionEl);
+
     row.appendChild(info);
-    row.appendChild(actionEl);
+    row.appendChild(actions);
 
     row.addEventListener('click', () => {
       showStatus(`Abrindo ${s.nome || 'aplicativo'}...`);
@@ -165,12 +256,21 @@ loginForm.addEventListener('submit', (e) => {
       serverUrl,
       email: emailInput.value.trim(),
       password: passwordInput.value,
+      totpCode: totpInput.value.trim(),
     },
     (resp) => {
+      if (resp?.requires2FA) {
+        totpGroup.classList.remove('hidden');
+        totpInput.focus();
+        showError(resp.error || 'Informe o código 2FA de 6 dígitos.');
+        return;
+      }
       if (chrome.runtime.lastError || !resp?.ok) {
         showError(resp?.error || chrome.runtime.lastError?.message || 'Falha ao autenticar');
         return;
       }
+      totpInput.value = '';
+      totpGroup.classList.add('hidden');
       init();
     }
   );
@@ -198,6 +298,31 @@ fillCurrentBtn.addEventListener('click', () => {
       }
     }
   );
+});
+
+captureTabBtn.addEventListener('click', () => {
+  showStatus('Capturando login preenchido na aba...');
+  chrome.runtime.sendMessage({ type: 'CAPTURE_ACTIVE_TAB' }, (resp) => {
+    if (chrome.runtime.lastError || !resp?.ok) {
+      showStatus(
+        resp?.error || chrome.runtime.lastError?.message || 'Não foi possível capturar login',
+        true
+      );
+      return;
+    }
+    showStatus(`Credencial salva em "${resp.shortcutName}"!`);
+    loadVault();
+  });
+});
+
+genPwdBtn.addEventListener('click', async () => {
+  const pwd = generateStrongPassword(18);
+  try {
+    await navigator.clipboard.writeText(pwd);
+    showStatus('Senha forte (18 caracteres) gerada e copiada!');
+  } catch {
+    showStatus(`Senha gerada: ${pwd}`);
+  }
 });
 
 init();

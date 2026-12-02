@@ -79,13 +79,15 @@ export function ShortcutCredentialModal({
   const [activeTab, setActiveTab] = useState<'personal' | 'shared' | 'audit'>('personal');
   const [targetUserId, setTargetUserId] = useState<string>('');
   const [showPassword, setShowPassword] = useState(false);
-  const [copiedField, setCopiedField] = useState<'login' | 'password' | 'extraCode' | null>(null);
+  const [copiedField, setCopiedField] = useState<'login' | 'password' | 'extraCode' | 'totp' | null>(null);
 
   // Form states
   const [extraCode, setExtraCode] = useState('');
   const [login, setLogin] = useState('');
   const [password, setPassword] = useState('');
+  const [totpSecret, setTotpSecret] = useState('');
   const [comments, setComments] = useState('');
+  const [totpCountdown, setTotpCountdown] = useState(0);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -136,9 +138,26 @@ export function ShortcutCredentialModal({
     setExtraCode(currentCredential?.extraCode || '');
     setLogin(currentCredential?.login || '');
     setPassword(currentCredential?.password || '');
+    setTotpSecret(currentCredential?.totpSecret || '');
     setComments(currentCredential?.comments || '');
+    setTotpCountdown(currentCredential?.totpRemainingSeconds || 0);
     setShowPassword(false);
   }, [currentCredential, activeTab, mode]);
+
+  // Atualiza contador 2FA (TOTP) a cada segundo e recarrega o novo código ao expirar
+  useEffect(() => {
+    if (!currentCredential?.totpCode || activeTab === 'audit') return;
+    const timer = setInterval(() => {
+      setTotpCountdown((prev) => {
+        if (prev <= 1) {
+          refetch();
+          return 30;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [currentCredential?.totpCode, activeTab, refetch]);
 
   if (!shortcut) return null;
 
@@ -148,7 +167,7 @@ export function ShortcutCredentialModal({
       ? Boolean(permissions?.canEditShared)
       : Boolean(permissions?.canEditPersonal);
 
-  const handleCopy = async (field: 'login' | 'password' | 'extraCode', value: string) => {
+  const handleCopy = async (field: 'login' | 'password' | 'extraCode' | 'totp', value: string) => {
     if (!value) return;
     await navigator.clipboard.writeText(value);
     setCopiedField(field);
@@ -158,9 +177,11 @@ export function ShortcutCredentialModal({
         ? 'Login copiado!'
         : field === 'extraCode'
           ? 'Código copiado!'
-          : 'Senha copiada para a área de transferência!'
+          : field === 'totp'
+            ? `Código 2FA (${value}) copiado!`
+            : 'Senha copiada para a área de transferência!'
     );
-    if (field !== 'extraCode') {
+    if (field === 'login' || field === 'password') {
       await credentialService.logCopy({
         shortcutId: shortcut.id,
         scope: activeTab === 'shared' ? 'shared' : 'personal',
@@ -172,8 +193,8 @@ export function ShortcutCredentialModal({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!extraCode.trim() && !login.trim() && !password && !comments.trim()) {
-      toast.error('Preencha ao menos o código, login, senha ou comentário.');
+    if (!extraCode.trim() && !login.trim() && !password && !comments.trim() && !totpSecret.trim()) {
+      toast.error('Preencha ao menos o código, login, senha, 2FA ou comentário.');
       return;
     }
 
@@ -188,6 +209,7 @@ export function ShortcutCredentialModal({
         extraCode: extraCode.trim(),
         login: login.trim(),
         password,
+        totpSecret: totpSecret.trim(),
         comments: comments.trim(),
       });
       toast.success('Credencial criptografada e salva com sucesso!');
@@ -567,6 +589,52 @@ export function ShortcutCredentialModal({
                       </div>
                     </div>
                   </div>
+
+                  {/* Código 2FA (TOTP) ao vivo ou configuração da chave secreta */}
+                  {(mode === 'edit' || currentCredential?.totpCode) && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
+                          <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>Autenticador 2FA (TOTP)</span>
+                        </label>
+                        {currentCredential?.totpCode && mode === 'view' && (
+                          <span className="text-[10px] font-mono text-emerald-400">
+                            Renova em {totpCountdown}s
+                          </span>
+                        )}
+                      </div>
+
+                      {mode === 'view' && currentCredential?.totpCode ? (
+                        <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-400/30">
+                          <span className="font-mono text-lg font-black tracking-[0.3em] text-emerald-200">
+                            {currentCredential.totpCode.slice(0, 3)} {currentCredential.totpCode.slice(3)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleCopy('totp', currentCredential.totpCode || '')}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            {copiedField === 'totp' ? (
+                              <Check className="w-3.5 h-3.5" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5" />
+                            )}
+                            <span>{copiedField === 'totp' ? 'Copiado!' : 'Copiar 2FA'}</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <input
+                          type="text"
+                          value={totpSecret}
+                          onChange={(e) => setTotpSecret(e.target.value)}
+                          readOnly={!canEditCurrent}
+                          placeholder="Chave secreta Base32 ou URI otpauth:// (opcional)"
+                          className="w-full px-3 py-2 rounded-xl border text-xs font-mono text-white placeholder:text-slate-500 bg-slate-950 border-slate-700 focus:border-emerald-400 focus:outline-none"
+                        />
+                      )}
+                    </div>
+                  )}
 
                   {/* Campo Comentários (também criptografado no banco) */}
                   <div className="space-y-1.5">

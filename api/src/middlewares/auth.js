@@ -23,7 +23,7 @@ async function authenticate(req, res, next) {
 
   try {
     const sessionRes = await pool.query(
-      `SELECT s.id as session_id, s.expires_at, u.id, u.tenant_id, u.full_name, u.email, u.role, u.position, u.is_active, u.avatar_url,
+      `SELECT s.id as session_id, s.expires_at, u.id, u.tenant_id, u.full_name, u.email, u.role, u.position, u.is_active, u.avatar_url, u.totp_enabled,
               t.name as tenant_name, t.slug as tenant_slug, t.is_active as tenant_active
        FROM sessions s
        JOIN users u ON u.id = s.user_id
@@ -39,6 +39,9 @@ async function authenticate(req, res, next) {
     const row = sessionRes.rows[0];
     if (!row.is_active) {
       return res.status(403).json({ error: 'Usuário inativo. Contate o suporte.' });
+    }
+    if (row.role !== 'SUPER_ADMIN' && row.tenant_active === false) {
+      return res.status(403).json({ error: 'Empresa desativada. Contate o suporte.' });
     }
 
     // Suporte B2B2B: Se for SUPER_ADMIN e enviar o header X-Tenant-Id, altera o contexto
@@ -58,6 +61,7 @@ async function authenticate(req, res, next) {
       avatarUrl: row.avatar_url,
       tenantName: row.tenant_name,
       tenantSlug: row.tenant_slug,
+      totpEnabled: Boolean(row.totp_enabled),
     };
 
     req.sessionToken = token;

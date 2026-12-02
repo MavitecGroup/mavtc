@@ -5,10 +5,8 @@ import {
   Building2,
   Plus,
   Pencil,
-  Globe,
   Loader2,
   X,
-  ExternalLink,
   ArrowRight,
   CheckCircle,
 } from 'lucide-react';

@@ -125,6 +125,18 @@ async function initDb(pool) {
         updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
       );
       ALTER TABLE shortcut_credentials ADD COLUMN IF NOT EXISTS extra_code_enc TEXT;
+      ALTER TABLE shortcut_credentials ADD COLUMN IF NOT EXISTS totp_secret_enc TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_secret_enc TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN DEFAULT FALSE;
+      CREATE TABLE IF NOT EXISTS password_reset_tokens (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        token_hash VARCHAR(128) UNIQUE NOT NULL,
+        expires_at TIMESTAMPTZ NOT NULL,
+        used_at TIMESTAMPTZ,
+        created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_pwd_reset_user ON password_reset_tokens(user_id);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_cred_unique_personal
         ON shortcut_credentials(tenant_id, shortcut_id, user_id) WHERE user_id IS NOT NULL;
       CREATE UNIQUE INDEX IF NOT EXISTS idx_cred_unique_shared
@@ -217,21 +229,19 @@ async function initDb(pool) {
       `, [p.id, p.nome, p.descricao, p.cor, p.icone, JSON.stringify(p.permissions)]);
     }
 
-    // 3. Usuário Administrador Padrão
-    const adminEmail = 'admin@mavtc.local';
-    const userRes = await client.query(`SELECT id FROM users WHERE email = $1`, [adminEmail]);
-    let adminUserId;
-    if (userRes.rows.length === 0) {
-      const hash = await bcrypt.hash('admin123456', 10);
-      const insUser = await client.query(`
-        INSERT INTO users (tenant_id, full_name, email, password_hash, role, position)
-        VALUES ($1, 'Administrador MAVTC', $2, $3, 'SUPER_ADMIN', 'Tech Lead')
-        RETURNING id;
-      `, [tenantId, adminEmail, hash]);
-      adminUserId = insUser.rows[0].id;
-      console.log('[DB Seed] Usuário admin padrão criado: admin@mavtc.local / admin123456');
-    } else {
-      adminUserId = userRes.rows[0].id;
+    // 3. Usuário Administrador Padrão (apenas fora de produção ou quando explicitamente habilitado)
+    if (process.env.NODE_ENV !== 'production' || process.env.SEED_DEFAULT_ADMIN === 'true') {
+      const adminEmail = 'admin@mavtc.local';
+      const userRes = await client.query(`SELECT id FROM users WHERE email = $1`, [adminEmail]);
+      if (userRes.rows.length === 0) {
+        const hash = await bcrypt.hash('admin123456', 10);
+        await client.query(`
+          INSERT INTO users (tenant_id, full_name, email, password_hash, role, position)
+          VALUES ($1, 'Administrador MAVTC', $2, $3, 'SUPER_ADMIN', 'Tech Lead')
+          RETURNING id;
+        `, [tenantId, adminEmail, hash]);
+        console.log('[DB Seed] Usuário admin padrão criado (ambiente de desenvolvimento).');
+      }
     }
 
     // 4. Atalhos Padrão da Empresa Mavitec

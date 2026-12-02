@@ -10,6 +10,8 @@ router.use(authenticate);
 router.get('/', shortcutController.listShortcuts);
 router.post('/', shortcutController.createShortcut);
 router.post('/import', shortcutController.importShortcuts);
+router.put('/reorder', shortcutController.reorderShortcuts);
+router.post('/refresh-favicons', shortcutController.refreshFaviconsBatch);
 router.put('/:id', shortcutController.updateShortcut);
 router.delete('/:id', shortcutController.deleteShortcut);
 

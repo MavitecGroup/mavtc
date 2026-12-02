@@ -24,6 +24,7 @@ export const credentialService = {
       login: string;
       password: string;
       extraCode?: string;
+      totpSecret?: string;
       comments: string;
     }
   ): Promise<{ success: boolean; credential: ShortcutCredential }> {

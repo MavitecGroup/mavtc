@@ -26,6 +26,10 @@ import {
   Download,
   KeyRound,
   CheckCircle2,
+  RefreshCw,
+  FileJson,
+  Copy,
+  ShieldCheck,
 } from 'lucide-react';
 import { listenExtensionPresence } from '../utils/extensionBridge';
 import { toast } from 'sonner';
@@ -35,9 +39,10 @@ import type {
   SectorAccessMap,
 } from '../types';
 import { useTheme } from '../store/ThemeContext';
+import { useAuth } from '../store/AuthContext';
 import { desktopService } from '../services/desktopService';
+import { authService } from '../services/authService';
 import { api } from '../services/api';
-import { PRESET_TOOLS_CATALOG } from '../data/presetToolsCatalog';
 import { AdaptiveLogo } from './shared/AdaptiveLogo';
 
 const ROLES_LIST = [
@@ -66,7 +71,7 @@ interface WorkspaceSettingsModalProps {
   onRefreshShortcuts: () => Promise<void>;
 }
 
-type SettingsSection = 'shortcuts' | 'appearance' | 'categories' | 'extension' | 'access';
+type SettingsSection = 'shortcuts' | 'appearance' | 'categories' | 'extension' | 'security' | 'access';
 
 export function WorkspaceSettingsModal({
   open,
@@ -87,7 +92,16 @@ export function WorkspaceSettingsModal({
   onRefreshShortcuts,
 }: WorkspaceSettingsModalProps) {
   const { theme, setTheme } = useTheme();
+  const { user, refreshUser } = useAuth();
   const [section, setSection] = useState<SettingsSection>('shortcuts');
+  const [refreshingFavicons, setRefreshingFavicons] = useState(false);
+  const backupFileRef = useRef<HTMLInputElement | null>(null);
+  const [totpSetupData, setTotpSetupData] = useState<{ secret: string; otpauthUri: string } | null>(null);
+  const [totpVerifyCode, setTotpVerifyCode] = useState('');
+  const [disable2faPassword, setDisable2faPassword] = useState('');
+  const [secBusy, setSecBusy] = useState(false);
+  const [currentPwd, setCurrentPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
   const [accessSubTab, setAccessSubTab] = useState<'users' | 'profiles' | 'sectors' | 'domain'>('sectors');
   const [subdomainSlug, setSubdomainSlug] = useState(() => localStorage.getItem('mavtc_company_subdomain') || '');
   const [customDomain, setCustomDomain] = useState(() => localStorage.getItem('mavtc_company_custom_domain') || '');
@@ -212,11 +226,138 @@ export function WorkspaceSettingsModal({
     });
   };
 
+  const handleRefreshHdFavicons = async () => {
+    if (!isAuthenticated) {
+      toast.info('Faça login para atualizar favicons em lote.');
+      return;
+    }
+    setRefreshingFavicons(true);
+    try {
+      const scope = isPrincipal && canEditPrincipal ? 'principal' : 'personal';
+      const res = await desktopService.refreshFaviconsBatch(scope);
+      await onRefreshShortcuts();
+      toast.success(
+        `${res.updatedCount} de ${res.totalChecked} ícone(s) atualizado(s) para alta definição!`
+      );
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Erro ao atualizar favicons em lote.');
+    } finally {
+      setRefreshingFavicons(false);
+    }
+  };
+
+  const handleExportBackupJson = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      area: activeTab,
+      shortcuts: shortcuts.map((s) => ({
+        nome: s.nome,
+        url: s.url,
+        descricao: s.descricao || '',
+        grupo: s.grupo || 'Geral',
+        categoria: s.categoria || 'Geral',
+        icone: s.icone || 'globe',
+      })),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mavtc-backup-${activeTab}-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast.success(`Backup exportado com ${shortcuts.length} atalho(s)!`);
+  };
+
+  const handleImportBackupJson = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.shortcuts) ? parsed.shortcuts : [];
+      if (items.length === 0) {
+        toast.error('Arquivo JSON não contém atalhos válidos.');
+        return;
+      }
+      const res = await desktopService.importShortcuts(
+        items,
+        isPrincipal && canEditPrincipal,
+        isAuthenticated
+      );
+      await onRefreshShortcuts();
+      toast.success(`${res.count} atalho(s) importado(s) do backup!`);
+    } catch {
+      toast.error('Não foi possível ler o arquivo de backup JSON.');
+    }
+  };
+
+  const handleStart2FA = async () => {
+    setSecBusy(true);
+    try {
+      const res = await authService.setup2FA();
+      setTotpSetupData({ secret: res.secret, otpauthUri: res.otpauthUri });
+      setTotpVerifyCode('');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Erro ao gerar chave 2FA');
+    } finally {
+      setSecBusy(false);
+    }
+  };
+
+  const handleConfirm2FA = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecBusy(true);
+    try {
+      await authService.verify2FA(totpVerifyCode);
+      setTotpSetupData(null);
+      setTotpVerifyCode('');
+      await refreshUser();
+      toast.success('Autenticação em 2 Fatores (2FA) ativada com sucesso!');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Código inválido');
+    } finally {
+      setSecBusy(false);
+    }
+  };
+
+  const handleDisable2FA = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecBusy(true);
+    try {
+      await authService.disable2FA(disable2faPassword);
+      setDisable2faPassword('');
+      await refreshUser();
+      toast.success('2FA desativado na sua conta.');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Erro ao desativar 2FA');
+    } finally {
+      setSecBusy(false);
+    }
+  };
+
+  const handleChangeOwnPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSecBusy(true);
+    try {
+      await authService.changePassword(currentPwd, newPwd);
+      setCurrentPwd('');
+      setNewPwd('');
+      toast.success('Senha alterada com sucesso!');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Erro ao alterar senha');
+    } finally {
+      setSecBusy(false);
+    }
+  };
+
   const tabs: Array<{ id: SettingsSection; label: string; icon: React.ElementType }> = [
     { id: 'shortcuts', label: 'Atalhos', icon: Plus },
     { id: 'appearance', label: 'Aparência & Grade', icon: Palette },
     { id: 'categories', label: `${parentLabel} & ${childLabel}`, icon: FolderTree },
     { id: 'extension', label: 'Extensão Auto-Login', icon: Download },
+    ...(isAuthenticated ? [{ id: 'security' as const, label: 'Segurança & 2FA', icon: ShieldCheck }] : []),
     ...(isPrincipal && canEditPrincipal
       ? [{ id: 'access' as const, label: 'Usuários & Setores', icon: Shield }]
       : []),
@@ -336,7 +477,7 @@ export function WorkspaceSettingsModal({
                   <div className="flex items-center gap-2">
                     <h3 className="text-sm font-bold text-white">Catálogo de Ferramentas</h3>
                     <span className="px-1.5 py-0.5 rounded-full text-[9px] font-black bg-indigo-500/30 text-indigo-300 border border-indigo-500/40">
-                      +{PRESET_TOOLS_CATALOG.length} Apps
+                      +500 Apps
                     </span>
                   </div>
                   <p className="text-xs text-slate-400 mt-0.5">
@@ -345,6 +486,63 @@ export function WorkspaceSettingsModal({
                 </div>
                 <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-indigo-300 shrink-0" />
               </button>
+
+              {/* Manutenção: Atualizar Ícones HD em lote + Backup JSON */}
+              <div className="pt-2 border-t border-white/10 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  disabled={refreshingFavicons || !isAuthenticated}
+                  onClick={handleRefreshHdFavicons}
+                  className="p-3.5 rounded-2xl border border-cyan-400/25 bg-cyan-500/5 hover:bg-cyan-500/15 disabled:opacity-50 transition-all flex items-center gap-3 text-left cursor-pointer"
+                >
+                  <div className="w-10 h-10 rounded-xl bg-cyan-500/20 text-cyan-300 flex items-center justify-center shrink-0">
+                    <RefreshCw className={`w-5 h-5 ${refreshingFavicons ? 'animate-spin' : ''}`} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white">Atualizar Ícones HD em Lote</div>
+                    <div className="text-[11px] text-slate-400">
+                      {refreshingFavicons ? 'Re-escaneando favicons HD...' : 'Melhora ícones antigos borrados'}
+                    </div>
+                  </div>
+                </button>
+
+                <div className="p-3.5 rounded-2xl border border-white/10 bg-white/[0.03] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center shrink-0">
+                      <FileJson className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white">Backup JSON</div>
+                      <div className="text-[11px] text-slate-400">Exportar ou restaurar</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleExportBackupJson}
+                      className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 text-[11px] font-bold cursor-pointer"
+                      title="Exportar JSON"
+                    >
+                      Exportar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => backupFileRef.current?.click()}
+                      className="px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold cursor-pointer"
+                      title="Importar JSON"
+                    >
+                      Importar
+                    </button>
+                    <input
+                      ref={backupFileRef}
+                      type="file"
+                      accept="application/json,.json"
+                      onChange={handleImportBackupJson}
+                      className="hidden"
+                    />
+                  </div>
+                </div>
+              </div>
             </div>
           )}
 
@@ -1150,6 +1348,150 @@ export function WorkspaceSettingsModal({
                   </div>
                 </div>
               )}
+            </div>
+          )}
+          {/* ABA SEGURANÇA & 2FA */}
+          {section === 'security' && isAuthenticated && (
+            <div className="space-y-5">
+              {/* 2FA TOTP */}
+              <div className="p-5 rounded-2xl border border-white/10 bg-white/[0.03] space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                      <span>Autenticação em Dois Fatores (2FA — Google Authenticator / Authy)</span>
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Adiciona um código de 6 dígitos (TOTP) no login para proteger o acesso ao seu cofre de senhas.
+                    </p>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 ${
+                      user?.totpEnabled
+                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                        : 'bg-slate-800 text-slate-400 border border-white/10'
+                    }`}
+                  >
+                    {user?.totpEnabled ? 'Ativo' : 'Desativado'}
+                  </span>
+                </div>
+
+                {!user?.totpEnabled && !totpSetupData && (
+                  <button
+                    type="button"
+                    disabled={secBusy}
+                    onClick={handleStart2FA}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-bold text-white cursor-pointer"
+                  >
+                    Ativar 2FA na minha conta
+                  </button>
+                )}
+
+                {totpSetupData && (
+                  <form onSubmit={handleConfirm2FA} className="space-y-3 p-4 rounded-xl bg-slate-950/70 border border-emerald-500/30">
+                    <p className="text-xs text-slate-300">
+                      1. Adicione a chave secreta abaixo no seu aplicativo autenticador (Google Authenticator, Authy, 1Password ou Bitwarden):
+                    </p>
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900 border border-white/10">
+                      <code className="text-xs font-mono text-emerald-300 break-all">{totpSetupData.secret}</code>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(totpSetupData.secret);
+                          toast.success('Chave 2FA copiada!');
+                        }}
+                        className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer shrink-0"
+                        title="Copiar chave secreta"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <p className="text-xs text-slate-300">
+                      2. Digite o código de 6 dígitos exibido no app para confirmar:
+                    </p>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        value={totpVerifyCode}
+                        onChange={(e) => setTotpVerifyCode(e.target.value.replace(/\D/g, ''))}
+                        placeholder="000000"
+                        className="w-40 px-3 py-2 rounded-xl bg-slate-900 border border-emerald-500/40 text-center font-mono text-sm tracking-widest text-white outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={secBusy || totpVerifyCode.length !== 6}
+                        className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-xs font-bold text-white cursor-pointer"
+                      >
+                        Confirmar e Ativar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setTotpSetupData(null)}
+                        className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs text-slate-300 cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {user?.totpEnabled && (
+                  <form onSubmit={handleDisable2FA} className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+                    <input
+                      type="password"
+                      required
+                      value={disable2faPassword}
+                      onChange={(e) => setDisable2faPassword(e.target.value)}
+                      placeholder="Confirme sua senha para desativar 2FA"
+                      className="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-slate-950 border border-white/10 text-xs text-white outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={secBusy}
+                      className="px-4 py-2 rounded-xl bg-rose-600/80 hover:bg-rose-600 disabled:opacity-50 text-xs font-bold text-white cursor-pointer"
+                    >
+                      Desativar 2FA
+                    </button>
+                  </form>
+                )}
+              </div>
+
+              {/* Alterar Senha */}
+              <form onSubmit={handleChangeOwnPassword} className="p-5 rounded-2xl border border-white/10 bg-white/[0.03] space-y-3">
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-sky-400" />
+                  <span>Alterar Senha da Conta</span>
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <input
+                    type="password"
+                    required
+                    value={currentPwd}
+                    onChange={(e) => setCurrentPwd(e.target.value)}
+                    placeholder="Senha atual"
+                    className="px-3 py-2 rounded-xl bg-slate-950 border border-white/10 text-xs text-white outline-none focus:border-sky-400"
+                  />
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={newPwd}
+                    onChange={(e) => setNewPwd(e.target.value)}
+                    placeholder="Nova senha (mín. 6 caracteres)"
+                    className="px-3 py-2 rounded-xl bg-slate-950 border border-white/10 text-xs text-white outline-none focus:border-sky-400"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={secBusy}
+                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-xs font-bold text-white cursor-pointer"
+                >
+                  Atualizar Senha
+                </button>
+              </form>
             </div>
           )}
         </div>

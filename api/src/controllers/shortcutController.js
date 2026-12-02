@@ -353,7 +353,7 @@ async function importShortcuts(req, res) {
         try {
           const parsed = safeUrl(rawUrl);
           const apex = extractApexDomain(parsed.hostname.toLowerCase()) || parsed.hostname.toLowerCase();
-          icone = `https://www.google.com/s2/favicons?domain=${apex}&sz=128`;
+          icone = `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(`https://${apex}`)}&size=256`;
         } catch {
           icone = 'globe';
         }
@@ -379,6 +379,106 @@ async function importShortcuts(req, res) {
   }
 }
 
+// PUT /api/shortcuts/reorder -> Reordena atalhos em lote
+async function reorderShortcuts(req, res) {
+  const { items } = req.body || {};
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: 'Lista de ordenação vazia' });
+  }
+  const isAdmin = ['SUPER_ADMIN', 'TENANT_ADMIN'].includes(req.user.role);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const entry of items.slice(0, 500)) {
+      const id = Number(entry?.id);
+      const ordem = Number(entry?.ordem);
+      if (!Number.isInteger(id) || !Number.isFinite(ordem)) continue;
+      if (isAdmin) {
+        await client.query(
+          `UPDATE desktop_shortcuts
+           SET ordem = $1, updated_at = NOW()
+           WHERE id = $2 AND tenant_id = $3 AND (is_principal = TRUE OR user_id = $4)`,
+          [Math.round(ordem), id, req.user.tenantId, req.user.id]
+        );
+      } else {
+        await client.query(
+          `UPDATE desktop_shortcuts
+           SET ordem = $1, updated_at = NOW()
+           WHERE id = $2 AND tenant_id = $3 AND is_principal = FALSE AND user_id = $4`,
+          [Math.round(ordem), id, req.user.tenantId, req.user.id]
+        );
+      }
+    }
+    await client.query('COMMIT');
+    return res.json({ success: true });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    console.error('[SHORTCUTS:reorder]', err);
+    return res.status(500).json({ error: 'Erro ao salvar ordem dos atalhos' });
+  } finally {
+    client.release();
+  }
+}
+
+// POST /api/shortcuts/refresh-favicons -> Atualiza favicons antigos para HD em lote
+async function refreshFaviconsBatch(req, res) {
+  const { scope = 'personal' } = req.body || {};
+  const isAdmin = ['SUPER_ADMIN', 'TENANT_ADMIN'].includes(req.user.role);
+
+  if ((scope === 'principal' || scope === 'all') && !isAdmin) {
+    return res.status(403).json({ error: 'Apenas administradores podem atualizar ícones da Área Compartilhada' });
+  }
+
+  try {
+    let query;
+    let params;
+    if (scope === 'principal') {
+      query = `SELECT id, url, icone FROM desktop_shortcuts WHERE tenant_id = $1 AND is_principal = TRUE AND ativo = TRUE AND tipo <> 'tab_group' LIMIT 50`;
+      params = [req.user.tenantId];
+    } else if (scope === 'all') {
+      query = `SELECT id, url, icone FROM desktop_shortcuts WHERE tenant_id = $1 AND (is_principal = TRUE OR user_id = $2) AND ativo = TRUE AND tipo <> 'tab_group' LIMIT 60`;
+      params = [req.user.tenantId, req.user.id];
+    } else {
+      query = `SELECT id, url, icone FROM desktop_shortcuts WHERE tenant_id = $1 AND is_principal = FALSE AND user_id = $2 AND ativo = TRUE AND tipo <> 'tab_group' LIMIT 50`;
+      params = [req.user.tenantId, req.user.id];
+    }
+
+    const rowsRes = await pool.query(query, params);
+    const candidates = rowsRes.rows.filter((r) => {
+      if (!r.url || (!r.url.startsWith('http://') && !r.url.startsWith('https://'))) return false;
+      // Preserva ícones enviados manualmente (data:image) e logos oficiais/emojis/lucide
+      if (r.icone && r.icone.startsWith('data:image/')) return false;
+      if (r.icone && !r.icone.startsWith('http://') && !r.icone.startsWith('https://') && r.icone !== 'globe') return false;
+      return true;
+    });
+
+    let updatedCount = 0;
+    const concurrency = 4;
+    for (let i = 0; i < candidates.length; i += concurrency) {
+      const slice = candidates.slice(i, i + concurrency);
+      await Promise.all(
+        slice.map(async (row) => {
+          try {
+            const hdIcon = await resolveFavicon(row.url);
+            if (hdIcon && hdIcon !== 'globe' && hdIcon !== row.icone) {
+              await pool.query('UPDATE desktop_shortcuts SET icone = $1, updated_at = NOW() WHERE id = $2', [
+                hdIcon,
+                row.id,
+              ]);
+              updatedCount++;
+            }
+          } catch {}
+        })
+      );
+    }
+
+    return res.json({ success: true, totalChecked: candidates.length, updatedCount });
+  } catch (err) {
+    console.error('[SHORTCUTS:refreshFaviconsBatch]', err);
+    return res.status(500).json({ error: 'Erro ao atualizar favicons em lote' });
+  }
+}
+
 module.exports = {
   getFavicon,
   listShortcuts,
@@ -386,4 +486,6 @@ module.exports = {
   importShortcuts,
   updateShortcut,
   deleteShortcut,
+  reorderShortcuts,
+  refreshFaviconsBatch,
 };

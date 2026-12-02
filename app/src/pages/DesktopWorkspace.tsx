@@ -56,6 +56,9 @@ import {
   RefreshCw,
   Eye,
   KeyRound,
+  Star,
+  FolderPlus,
+  Command,
 } from "lucide-react";
 import { useAuth } from "@/store/AuthContext";
 import { desktopService, type DesktopShortcut } from "@/services/desktopService";
@@ -63,11 +66,14 @@ import { ChromeImportModal } from "@/components/ChromeImportModal";
 import { WorkspaceTour } from "@/components/WorkspaceTour";
 import { WorkspaceSettingsModal } from "@/components/WorkspaceSettingsModal";
 import { ShortcutCredentialModal } from "@/components/ShortcutCredentialModal";
+import { CommandPaletteModal } from "@/components/CommandPaletteModal";
+import { TabGroupFolderModal } from "@/components/TabGroupFolderModal";
 import { AdaptiveLogo } from "@/components/shared/AdaptiveLogo";
 import {
   listenExtensionPresence,
   openShortcutWithExtension,
   openTabGroupWithExtension,
+  syncSessionToExtension,
 } from "@/utils/extensionBridge";
 import type {
   WorkspaceAppearanceSettings,
@@ -83,11 +89,7 @@ const DEFAULT_APPEANCE: WorkspaceAppearanceSettings = {
   showShortcutNames: true,
 };
 import { cn } from "@/lib/utils";
-import {
-  PRESET_TOOLS_CATALOG,
-  PRESET_CATALOG_CATEGORIES,
-  type PresetTool,
-} from "@/data/presetToolsCatalog";
+import type { PresetTool } from "@/data/presetToolsCatalog";
 
 // Logos Oficiais SVG de Ferramentas
 function AcronisLogo({ className = "w-full h-full" }: { className?: string }) {
@@ -264,7 +266,7 @@ function getToolBrandColor(shortcut: DesktopShortcut): string {
 export function DesktopWorkspace() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { user, logout, isAdmin, isSuperAdmin } = useAuth();
+  const { user, logout, isAdmin, isSuperAdmin, sessionToken } = useAuth();
   const isAuthenticated = Boolean(user);
   const canEditPrincipal = isAdmin || !isAuthenticated;
 
@@ -402,6 +404,81 @@ export function DesktopWorkspace() {
 
   // Pasta de Grupo de Abas aberta ao clicar no badge de multi-atalhos
   const [openedTabGroup, setOpenedTabGroup] = useState<DesktopShortcut | null>(null);
+
+  // Paleta de Comandos (Ctrl+K / Cmd+K)
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  // Favoritos (fixados no topo) persistidos por usuário
+  const favStorageKey = `mavtc_favorites_${user?.id || "guest"}`;
+  const [favoriteIds, setFavoriteIds] = useState<Set<number>>(() => {
+    try {
+      const raw = localStorage.getItem(favStorageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(parsed) ? parsed.map(Number) : []);
+    } catch {
+      return new Set();
+    }
+  });
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [dragOverShortcutId, setDragOverShortcutId] = useState<number | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(favStorageKey);
+      const parsed = raw ? JSON.parse(raw) : [];
+      setFavoriteIds(new Set(Array.isArray(parsed) ? parsed.map(Number) : []));
+    } catch {
+      setFavoriteIds(new Set());
+    }
+  }, [favStorageKey]);
+
+  const toggleFavorite = (shortcutId: number) => {
+    setFavoriteIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(shortcutId)) {
+        next.delete(shortcutId);
+        toast.info("Removido dos Favoritos.");
+      } else {
+        next.add(shortcutId);
+        toast.success("Fixado nos Favoritos!");
+      }
+      try {
+        localStorage.setItem(favStorageKey, JSON.stringify(Array.from(next)));
+      } catch {}
+      return next;
+    });
+  };
+
+  // Atalho global Ctrl+K / Cmd+K para abrir a Paleta de Comandos
+  useEffect(() => {
+    const onGlobalKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onGlobalKey);
+    return () => window.removeEventListener("keydown", onGlobalKey);
+  }, []);
+
+  // Sincronização automática de sessão com a Extensão Chrome MAVTC
+  useEffect(() => {
+    if (!extensionState.installed || extensionState.authenticated || !sessionToken || !user) return;
+    syncSessionToExtension({
+      token: sessionToken,
+      user: {
+        id: user.id,
+        tenantId: user.tenantId,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+      },
+    }).then((res) => {
+      if (res.ok) {
+        setExtensionState({ installed: true, authenticated: true });
+      }
+    });
+  }, [extensionState.installed, extensionState.authenticated, sessionToken, user]);
 
   // Form de novo/editar atalho
   const [novoNome, setNovoNome] = useState("");
@@ -576,55 +653,87 @@ export function DesktopWorkspace() {
     return ["todos", ...Array.from(set)];
   }, [personalShortcuts, selectedGrupo]);
 
-  // Filtragem da Área Principal
+  // Filtragem da Área Principal (favoritos fixados no topo)
   const filteredPrincipal = useMemo(() => {
-    return principalShortcuts.filter((item) => {
-      if (selectedGrupo !== "todos" && (item.grupo || "Geral") !== selectedGrupo) {
-        return false;
-      }
-      if (selectedCategory !== "todos" && item.categoria !== selectedCategory) {
-        return false;
-      }
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        return (
-          item.nome.toLowerCase().includes(q) ||
-          item.descricao?.toLowerCase().includes(q) ||
-          item.grupo?.toLowerCase().includes(q) ||
-          item.categoria?.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-  }, [principalShortcuts, selectedGrupo, selectedCategory, search]);
+    return principalShortcuts
+      .filter((item) => {
+        if (onlyFavorites && !favoriteIds.has(item.id)) return false;
+        if (selectedGrupo !== "todos" && (item.grupo || "Geral") !== selectedGrupo) {
+          return false;
+        }
+        if (selectedCategory !== "todos" && item.categoria !== selectedCategory) {
+          return false;
+        }
+        if (search.trim()) {
+          const q = search.toLowerCase();
+          return (
+            item.nome.toLowerCase().includes(q) ||
+            item.descricao?.toLowerCase().includes(q) ||
+            item.grupo?.toLowerCase().includes(q) ||
+            item.categoria?.toLowerCase().includes(q)
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const af = favoriteIds.has(a.id) ? 1 : 0;
+        const bf = favoriteIds.has(b.id) ? 1 : 0;
+        if (af !== bf) return bf - af;
+        return (a.ordem ?? 0) - (b.ordem ?? 0);
+      });
+  }, [principalShortcuts, selectedGrupo, selectedCategory, search, favoriteIds, onlyFavorites]);
 
-  // Filtragem da Área Pessoal
+  // Filtragem da Área Pessoal (favoritos fixados no topo)
   const filteredPersonal = useMemo(() => {
-    return personalShortcuts.filter((item) => {
-      if (selectedGrupo !== "todos" && (item.grupo || "Geral") !== selectedGrupo) {
-        return false;
-      }
-      if (selectedCategory !== "todos" && item.categoria !== selectedCategory) {
-        return false;
-      }
-      if (search.trim()) {
-        const q = search.toLowerCase();
-        return (
-          item.nome.toLowerCase().includes(q) ||
-          item.descricao?.toLowerCase().includes(q) ||
-          item.grupo?.toLowerCase().includes(q) ||
-          item.categoria?.toLowerCase().includes(q)
-        );
-      }
-      return true;
-    });
-  }, [personalShortcuts, selectedGrupo, selectedCategory, search]);
+    return personalShortcuts
+      .filter((item) => {
+        if (onlyFavorites && !favoriteIds.has(item.id)) return false;
+        if (selectedGrupo !== "todos" && (item.grupo || "Geral") !== selectedGrupo) {
+          return false;
+        }
+        if (selectedCategory !== "todos" && item.categoria !== selectedCategory) {
+          return false;
+        }
+        if (search.trim()) {
+          const q = search.toLowerCase();
+          return (
+            item.nome.toLowerCase().includes(q) ||
+            item.descricao?.toLowerCase().includes(q) ||
+            item.grupo?.toLowerCase().includes(q) ||
+            item.categoria?.toLowerCase().includes(q)
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        const af = favoriteIds.has(a.id) ? 1 : 0;
+        const bf = favoriteIds.has(b.id) ? 1 : 0;
+        if (af !== bf) return bf - af;
+        return (a.ordem ?? 0) - (b.ordem ?? 0);
+      });
+  }, [personalShortcuts, selectedGrupo, selectedCategory, search, favoriteIds, onlyFavorites]);
 
   const currentActiveShortcuts = workspaceView === "principal" ? filteredPrincipal : filteredPersonal;
 
+  // Catálogo Global carregado sob demanda (code-splitting)
+  const [presetCatalog, setPresetCatalog] = useState<PresetTool[]>([]);
+  const [presetCatalogCategories, setPresetCatalogCategories] = useState<string[]>(["Todos"]);
+  useEffect(() => {
+    if (!catalogModalOpen || presetCatalog.length > 0) return;
+    let active = true;
+    import("@/data/presetToolsCatalog").then((mod) => {
+      if (!active) return;
+      setPresetCatalog(mod.PRESET_TOOLS_CATALOG);
+      setPresetCatalogCategories([...mod.PRESET_CATALOG_CATEGORIES]);
+    });
+    return () => {
+      active = false;
+    };
+  }, [catalogModalOpen, presetCatalog.length]);
+
   // Filtragem do Catálogo Global de Atalhos Pré-Prontos
   const filteredCatalog = useMemo(() => {
-    return PRESET_TOOLS_CATALOG.filter((tool) => {
+    return presetCatalog.filter((tool) => {
       if (catalogCategory !== "Todos" && tool.categoria !== catalogCategory) {
         return false;
       }
@@ -638,18 +747,7 @@ export function DesktopWorkspace() {
       }
       return true;
     });
-  }, [catalogCategory, catalogSearch]);
-
-  // Verificar se o atalho já está cadastrado na Área Pessoal
-  const isAlreadyInPersonal = (urlOrName: string) => {
-    if (!urlOrName) return false;
-    const clean = urlOrName.trim().toLowerCase();
-    return personalShortcuts.some((p) => {
-      const pUrl = (p.url || "").trim().toLowerCase();
-      const pName = (p.nome || "").trim().toLowerCase();
-      return pUrl === clean || pName === clean;
-    });
-  };
+  }, [presetCatalog, catalogCategory, catalogSearch]);
 
   // Alternar entre Área Compartilhada e Área Pessoal
   const switchToWorkspace = (view: "principal" | "pessoal") => {
@@ -879,9 +977,150 @@ export function DesktopWorkspace() {
   const handleShortcutDragEnd = () => {
     setDraggedShortcuts([]);
     setDragOverTarget(null);
+    setDragOverShortcutId(null);
     setTimeout(() => {
       justDraggedRef.current = false;
     }, 120);
+  };
+
+  // Arrastar atalho sobre outro atalho: reordena na grade OU adiciona dentro de uma pasta (tab_group)
+  const handleShortcutCardDragOver = (e: React.DragEvent, target: DesktopShortcut) => {
+    if (draggedShortcuts.length === 0) return;
+    if (Boolean(draggedShortcuts[0]?.is_principal) !== Boolean(target.is_principal)) return;
+    if (target.is_principal && !canEditPrincipal) return;
+    if (draggedShortcuts.some((d) => d.id === target.id)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (dragOverShortcutId !== target.id) {
+      setDragOverShortcutId(target.id);
+    }
+  };
+
+  const handleShortcutCardDragLeave = (targetId: number) => {
+    setDragOverShortcutId((curr) => (curr === targetId ? null : curr));
+  };
+
+  const handleShortcutCardDrop = async (e: React.DragEvent, target: DesktopShortcut) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const moving = draggedShortcuts.filter(
+      (s) => Boolean(s.is_principal) === Boolean(target.is_principal) && s.id !== target.id
+    );
+    setDraggedShortcuts([]);
+    setDragOverShortcutId(null);
+    setDragOverTarget(null);
+    if (moving.length === 0) return;
+    if (target.is_principal && !canEditPrincipal) return;
+
+    // Se soltou em cima de uma pasta (tab_group), adiciona os atalhos dentro dela
+    if (target.tipo === "tab_group") {
+      const existing = Array.isArray(target.urls) ? [...target.urls] : [];
+      const toAdd: Array<{ nome?: string; url: string; shortcutId?: number }> = [];
+      for (const s of moving) {
+        if (s.tipo === "tab_group" && Array.isArray(s.urls)) {
+          s.urls.forEach((u) => toAdd.push(u));
+        } else if (s.url) {
+          toAdd.push({ nome: s.nome, url: s.url, shortcutId: s.id });
+        }
+      }
+      const existingUrls = new Set(existing.map((x) => x.url.trim().toLowerCase()));
+      const uniqueNew = toAdd.filter((x) => !existingUrls.has(x.url.trim().toLowerCase()));
+      if (uniqueNew.length === 0) {
+        toast.info(`Já está na pasta "${target.nome}".`);
+        return;
+      }
+      try {
+        await desktopService.updateShortcut(
+          target.id,
+          { tipo: "tab_group", urls: [...existing, ...uniqueNew] },
+          isAuthenticated
+        );
+        setSelectedShortcutIds(new Set());
+        await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
+        toast.success(`${uniqueNew.length} atalho(s) adicionado(s) à pasta "${target.nome}"!`);
+      } catch {
+        toast.error("Erro ao adicionar atalho à pasta.");
+      }
+      return;
+    }
+
+    // Caso contrário: reordena a grade colocando o(s) atalho(s) arrastado(s) na posição do alvo
+    const baseList = target.is_principal ? [...principalShortcuts] : [...personalShortcuts];
+    baseList.sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0));
+    const movingIds = new Set(moving.map((m) => m.id));
+    const remaining = baseList.filter((item) => !movingIds.has(item.id));
+    const targetIdx = remaining.findIndex((item) => item.id === target.id);
+    if (targetIdx === -1) return;
+
+    remaining.splice(targetIdx, 0, ...moving);
+    const payload = remaining.map((item, idx) => ({ id: item.id, ordem: idx + 1 }));
+    try {
+      await desktopService.reorderShortcuts(payload, isAuthenticated);
+      setSelectedShortcutIds(new Set());
+      await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
+      toast.success("Ordem dos atalhos atualizada!");
+    } catch {
+      toast.error("Erro ao salvar a nova ordem.");
+    }
+  };
+
+  // Agrupar atalhos selecionados em lote dentro de uma nova pasta (tab_group)
+  const handleGroupSelectedIntoFolder = async () => {
+    if (selectedShortcutIds.size < 2) return;
+    const isPrincipalTarget = workspaceView === "principal";
+    if (isPrincipalTarget && !canEditPrincipal) return;
+    const sourceList = isPrincipalTarget ? principalShortcuts : personalShortcuts;
+    const chosen = sourceList.filter((s) => selectedShortcutIds.has(s.id));
+    const items: Array<{ nome?: string; url: string; shortcutId?: number }> = [];
+    for (const s of chosen) {
+      if (s.tipo === "tab_group" && Array.isArray(s.urls)) {
+        s.urls.forEach((u) => items.push(u));
+      } else if (s.url) {
+        items.push({ nome: s.nome, url: s.url, shortcutId: s.id });
+      }
+    }
+    if (items.length === 0) return;
+
+    const folderName = window.prompt("Nome da nova pasta (Grupo de Abas):", "Minha Pasta");
+    if (!folderName || !folderName.trim()) return;
+
+    try {
+      await desktopService.createShortcut(
+        {
+          nome: folderName.trim(),
+          url: items[0].url,
+          tipo: "tab_group",
+          urls: items,
+          icone: "layers",
+          grupo: selectedGrupo !== "todos" ? selectedGrupo : chosen[0]?.grupo || "Geral",
+          categoria: selectedCategory !== "todos" ? selectedCategory : chosen[0]?.categoria || "Geral",
+          is_principal: isPrincipalTarget,
+        },
+        isAuthenticated
+      );
+      setSelectedShortcutIds(new Set());
+      await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
+      toast.success(`Pasta "${folderName.trim()}" criada com ${items.length} atalhos!`);
+    } catch {
+      toast.error("Erro ao criar pasta.");
+    }
+  };
+
+  const handleRemoveItemFromFolder = async (folder: DesktopShortcut, index: number) => {
+    const nextUrls = (folder.urls || []).filter((_, i) => i !== index);
+    if (nextUrls.length === 0) return;
+    try {
+      const res = await desktopService.updateShortcut(
+        folder.id,
+        { tipo: "tab_group", urls: nextUrls },
+        isAuthenticated
+      );
+      setOpenedTabGroup(res.shortcut || { ...folder, urls: nextUrls });
+      await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
+      toast.success("Item removido da pasta.");
+    } catch {
+      toast.error("Erro ao remover item da pasta.");
+    }
   };
 
   const handleSubcategoryDragStart = (
@@ -1486,43 +1725,6 @@ export function DesktopWorkspace() {
     }
   };
 
-  // Adicionar atalho compartilhado à Área Pessoal
-  const handleAddSharedToPersonal = (s: DesktopShortcut) => {
-    createMutation.mutate({
-      nome: s.nome,
-      url: s.url,
-      descricao: s.descricao,
-      tipo: s.tipo,
-      icone: s.icone,
-      grupo: s.grupo || "Geral",
-      categoria: s.categoria,
-      is_principal: false,
-    });
-  };
-
-  // Copiar todos os atalhos compartilhados para a Área Pessoal
-  const handleAddAllSharedToPersonal = () => {
-    const toAdd = principalShortcuts.filter(
-      (s) => !isAlreadyInPersonal(s.url) && !isAlreadyInPersonal(s.nome)
-    );
-    if (toAdd.length === 0) {
-      toast.info("Todos os atalhos compartilhados já estão na sua Área Pessoal.");
-      return;
-    }
-    toAdd.forEach((s) => {
-      createMutation.mutate({
-        nome: s.nome,
-        url: s.url,
-        descricao: s.descricao,
-        tipo: s.tipo,
-        icone: s.icone,
-        categoria: s.categoria,
-        is_principal: false,
-      });
-    });
-    toast.success(`${toAdd.length} atalho(s) adicionados à sua Área Pessoal!`);
-  };
-
   // Adicionar atalho pré-pronto do catálogo ao destino ativo (Compartilhada ou Pessoal)
   const handleAddPreset = (tool: PresetTool) => {
     const isPrincipalTarget = activeTab === "principal" && canEditPrincipal;
@@ -1693,7 +1895,7 @@ export function DesktopWorkspace() {
               ...(item.shortcutId ? { shortcutId: item.shortcutId } : {}),
             };
           })
-          .filter((x): x is { nome?: string; url: string; shortcutId?: number } => Boolean(x))
+          .filter((x): x is NonNullable<typeof x> => Boolean(x))
       : [];
 
     if (isTabGroup) {
@@ -1845,9 +2047,34 @@ export function DesktopWorkspace() {
                   ? "Buscar na Área Compartilhada..."
                   : "Buscar nos meus atalhos pessoais..."
               }
-              className="w-full pl-10 pr-4 py-2 rounded-xl bg-white/5 border border-white/10 hover:border-white/20 focus:border-sky-500 focus:bg-white/10 focus:ring-2 focus:ring-sky-500/20 text-xs text-white placeholder:text-slate-400 outline-none transition-all"
+              className="w-full pl-10 pr-20 py-2 rounded-xl bg-white/5 border border-white/10 hover:border-white/20 focus:border-sky-500 focus:bg-white/10 focus:ring-2 focus:ring-sky-500/20 text-xs text-white placeholder:text-slate-400 outline-none transition-all"
             />
+            <button
+              type="button"
+              onClick={() => setCommandPaletteOpen(true)}
+              className="absolute right-2 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/5 hover:bg-sky-500/20 border border-white/10 text-[10px] font-mono text-slate-300 hover:text-sky-300 transition-colors cursor-pointer"
+              title="Abrir Paleta de Comandos (Ctrl+K)"
+            >
+              <Command className="w-2.5 h-2.5" />
+              <span>K</span>
+            </button>
           </div>
+          {favoriteIds.size > 0 && (
+            <button
+              type="button"
+              onClick={() => setOnlyFavorites((v) => !v)}
+              className={cn(
+                "px-2.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer shrink-0",
+                onlyFavorites
+                  ? "bg-amber-500/20 border-amber-400/50 text-amber-300"
+                  : "bg-white/5 border-white/10 text-slate-400 hover:text-amber-300 hover:bg-white/10"
+              )}
+              title="Filtrar apenas Favoritos"
+            >
+              <Star className={cn("w-3.5 h-3.5", onlyFavorites && "fill-amber-400")} />
+              <span className="hidden sm:inline">Favoritos</span>
+            </button>
+          )}
         </div>
 
         {/* Lado Direito: Perfil e Conta */}
@@ -2191,6 +2418,9 @@ export function DesktopWorkspace() {
                     draggable={canEditPrincipal}
                     onDragStart={(e) => handleShortcutDragStart(e, shortcut)}
                     onDragEnd={handleShortcutDragEnd}
+                    onDragOver={(e) => handleShortcutCardDragOver(e, shortcut)}
+                    onDragLeave={() => handleShortcutCardDragLeave(shortcut.id)}
+                    onDrop={(e) => handleShortcutCardDrop(e, shortcut)}
                     onClick={() => {
                       if (justDraggedRef.current) return;
                       if (selectedShortcutIds.size > 0) {
@@ -2208,6 +2438,10 @@ export function DesktopWorkspace() {
                     className={cn(
                       "group relative flex flex-col items-center text-center p-3 sm:p-4 rounded-2xl cursor-pointer select-none transition-all duration-300 border focus:outline-none",
                       draggedShortcuts.some((d) => d.id === shortcut.id) && "opacity-45 scale-95",
+                      dragOverShortcutId === shortcut.id &&
+                        (shortcut.tipo === "tab_group"
+                          ? "ring-2 ring-indigo-400 bg-indigo-500/20 scale-105"
+                          : "ring-2 ring-sky-400 bg-sky-500/15"),
                       selectedShortcutIds.has(shortcut.id)
                         ? "bg-cyan-500/15 border-cyan-400/70 ring-2 ring-cyan-400/40 shadow-lg shadow-cyan-500/20"
                         : "bg-transparent border-transparent hover:bg-white/80 dark:hover:bg-white/[0.03] hover:border-slate-300/80 dark:hover:border-white/[0.08] hover:shadow-xl dark:hover:shadow-2xl dark:hover:shadow-black/40",
@@ -2513,6 +2747,9 @@ export function DesktopWorkspace() {
                       draggable
                       onDragStart={(e) => handleShortcutDragStart(e, shortcut)}
                       onDragEnd={handleShortcutDragEnd}
+                      onDragOver={(e) => handleShortcutCardDragOver(e, shortcut)}
+                      onDragLeave={() => handleShortcutCardDragLeave(shortcut.id)}
+                      onDrop={(e) => handleShortcutCardDrop(e, shortcut)}
                       onClick={() => {
                         if (justDraggedRef.current) return;
                         if (selectedShortcutIds.size > 0) {
@@ -2530,6 +2767,10 @@ export function DesktopWorkspace() {
                       className={cn(
                         "group relative flex flex-col items-center text-center p-3 sm:p-4 rounded-2xl cursor-pointer select-none transition-all duration-300 border focus:outline-none",
                         draggedShortcuts.some((d) => d.id === shortcut.id) && "opacity-45 scale-95",
+                        dragOverShortcutId === shortcut.id &&
+                          (shortcut.tipo === "tab_group"
+                            ? "ring-2 ring-indigo-400 bg-indigo-500/20 scale-105"
+                            : "ring-2 ring-purple-400 bg-purple-500/15"),
                         selectedShortcutIds.has(shortcut.id)
                           ? "bg-cyan-500/15 border-cyan-400/70 ring-2 ring-cyan-400/40 shadow-lg shadow-cyan-500/20"
                           : "bg-transparent border-transparent hover:bg-white/80 dark:hover:bg-white/[0.03] hover:border-slate-300/80 dark:hover:border-white/[0.08] hover:shadow-xl dark:hover:shadow-2xl dark:hover:shadow-black/40",
@@ -3441,7 +3682,7 @@ export function DesktopWorkspace() {
                       Catálogo de Ferramentas & Atalhos
                     </h3>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
-                      {PRESET_TOOLS_CATALOG.length} disponíveis
+                      {presetCatalog.length} disponíveis
                     </span>
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">
                       Destino: {activeTab === "principal" ? "🏢 Área Compartilhada" : "👤 Minha Área Pessoal"}
@@ -3485,7 +3726,7 @@ export function DesktopWorkspace() {
 
               {/* Categorias Pills */}
               <div className="flex flex-wrap items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
-                {PRESET_CATALOG_CATEGORIES.map((cat) => (
+                {presetCatalogCategories.map((cat) => (
                   <button
                     key={cat}
                     type="button"
@@ -3686,6 +3927,27 @@ export function DesktopWorkspace() {
             <button
               type="button"
               onClick={() => {
+                toggleFavorite(contextMenu.shortcut.id);
+                setContextMenu(null);
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-amber-500/15 transition-colors cursor-pointer text-left"
+            >
+              <Star
+                className={cn(
+                  "w-3.5 h-3.5 shrink-0",
+                  favoriteIds.has(contextMenu.shortcut.id) && "fill-amber-400"
+                )}
+              />
+              <span>
+                {favoriteIds.has(contextMenu.shortcut.id)
+                  ? "Remover dos Favoritos"
+                  : "Fixar nos Favoritos"}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
                 let urlToCopy = contextMenu.shortcut.url;
                 if (contextMenu.shortcut.tipo === "internal_gestor") {
                   urlToCopy = `${window.location.origin}/dashboard`;
@@ -3846,153 +4108,32 @@ export function DesktopWorkspace() {
         />
       )}
 
-      {/* Modal de Pasta (Grupo de Abas) aberto ao clicar no ícone de multi-atalhos */}
-      {openedTabGroup && (
-        <div
-          className="fixed inset-0 z-[65] flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-4"
-          onClick={() => setOpenedTabGroup(null)}
-        >
-          <div
-            className="w-full max-w-2xl rounded-3xl bg-slate-900/95 border border-indigo-400/30 shadow-2xl shadow-black/70 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Cabeçalho da Pasta */}
-            <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between gap-4 bg-gradient-to-r from-indigo-500/15 via-slate-900 to-slate-900">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-11 h-11 rounded-2xl bg-indigo-500/20 border border-indigo-400/35 flex items-center justify-center shrink-0">
-                  {renderPreviewIcon(openedTabGroup.icone || "layers")}
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-base font-bold text-white truncate flex items-center gap-2">
-                    <span>{openedTabGroup.nome}</span>
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/25 border border-indigo-400/40 text-[10px] font-bold text-indigo-200">
-                      <Layers className="w-3 h-3" />
-                      {openedTabGroup.urls?.length || 0}
-                    </span>
-                  </h3>
-                  <p className="text-xs text-slate-400 truncate">
-                    {openedTabGroup.descricao || "Clique em um atalho para abrir individualmente ou abra todos de uma vez."}
-                  </p>
-                </div>
-              </div>
+      {/* Modal de Pasta (Grupo de Abas) modular */}
+      <TabGroupFolderModal
+        folder={openedTabGroup}
+        allShortcuts={[...principalShortcuts, ...personalShortcuts]}
+        canEdit={Boolean(openedTabGroup && (!openedTabGroup.is_principal || canEditPrincipal))}
+        onClose={() => setOpenedTabGroup(null)}
+        onLaunch={handleLaunch}
+        onEdit={handleOpenEdit}
+        onRemoveItem={handleRemoveItemFromFolder}
+        renderPreviewIcon={renderPreviewIcon}
+        extractDomain={extractDomain}
+      />
 
-              <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const target = openedTabGroup;
-                    setOpenedTabGroup(null);
-                    handleLaunch(target);
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Abrir Todos</span>
-                </button>
-                {(!openedTabGroup.is_principal || canEditPrincipal) && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = openedTabGroup;
-                      setOpenedTabGroup(null);
-                      handleOpenEdit(target);
-                    }}
-                    className="p-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition-colors cursor-pointer"
-                    title="Editar pasta"
-                  >
-                    <Pencil className="w-4 h-4" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setOpenedTabGroup(null)}
-                  className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-                  title="Fechar"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            {/* Grade de Atalhos dentro da Pasta */}
-            <div className="p-6 max-h-[65vh] overflow-y-auto">
-              {Array.isArray(openedTabGroup.urls) && openedTabGroup.urls.length > 0 ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
-                  {openedTabGroup.urls.map((item, idx) => {
-                    const allPool = [...principalShortcuts, ...personalShortcuts];
-                    const linked = item.shortcutId
-                      ? allPool.find((s) => s.id === item.shortcutId)
-                      : allPool.find(
-                          (s) =>
-                            s.tipo !== "tab_group" &&
-                            s.url &&
-                            item.url &&
-                            s.url.trim().toLowerCase() === item.url.trim().toLowerCase()
-                        );
-
-                    const displayName =
-                      item.nome || linked?.nome || extractDomain(item.url) || `Atalho ${idx + 1}`;
-                    const domain = extractDomain(item.url);
-                    const hasCred = Boolean(
-                      linked?.has_personal_credential || linked?.has_shared_credential
-                    );
-                    const iconSource =
-                      linked?.icone ||
-                      (domain
-                        ? `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(`https://${domain}`)}&size=256`
-                        : "globe");
-
-                    return (
-                      <button
-                        key={`${item.url}-${idx}`}
-                        type="button"
-                        onClick={() => {
-                          if (linked) {
-                            handleLaunch(linked);
-                            return;
-                          }
-                          let targetUrl = (item.url || "").trim();
-                          if (!targetUrl) return;
-                          if (!targetUrl.startsWith("/") && !/^https?:\/\//i.test(targetUrl)) {
-                            targetUrl = `https://${targetUrl}`;
-                          }
-                          window.open(targetUrl, "_blank", "noopener,noreferrer");
-                        }}
-                        className="group relative flex flex-col items-center text-center p-3.5 rounded-2xl border border-white/10 bg-white/[0.03] hover:bg-indigo-500/15 hover:border-indigo-400/50 transition-all cursor-pointer"
-                        title={item.url}
-                      >
-                        {hasCred && (
-                          <span
-                            className="absolute top-2 left-2 inline-flex items-center justify-center w-4 h-4 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-300"
-                            title="Possui credencial salva (auto-login)"
-                          >
-                            <KeyRound className="w-2.5 h-2.5" />
-                          </span>
-                        )}
-                        <div className="w-12 h-12 rounded-2xl bg-slate-950/60 border border-white/10 flex items-center justify-center mb-2.5 overflow-hidden group-hover:scale-105 transition-transform">
-                          {renderPreviewIcon(iconSource)}
-                        </div>
-                        <span className="text-xs font-semibold text-slate-100 group-hover:text-white line-clamp-2 leading-snug w-full">
-                          {displayName}
-                        </span>
-                        {domain && (
-                          <span className="text-[10px] text-slate-500 truncate w-full mt-0.5">
-                            {domain}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="text-center text-xs text-slate-400 py-8">
-                  Esta pasta ainda não possui atalhos configurados.
-                </p>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Paleta de Comandos Global (Ctrl+K / Cmd+K) */}
+      <CommandPaletteModal
+        open={commandPaletteOpen}
+        onClose={() => setCommandPaletteOpen(false)}
+        principalShortcuts={principalShortcuts}
+        personalShortcuts={personalShortcuts}
+        favoriteIds={favoriteIds}
+        isAuthenticated={isAuthenticated}
+        onLaunch={handleLaunch}
+        onSwitchWorkspace={switchToWorkspace}
+        onToggleFavorite={toggleFavorite}
+        renderPreviewIcon={renderPreviewIcon}
+      />
 
       {/* Dica Flutuante durante Arrastar e Soltar (Drag & Drop) */}
       {(draggedShortcuts.length > 0 || draggedSubcategory) && (
@@ -4038,19 +4179,31 @@ export function DesktopWorkspace() {
             Limpar
           </button>
           {(workspaceView === "pessoal" || canEditPrincipal) && (
-            <button
-              type="button"
-              disabled={isBulkDeleting}
-              onClick={handleBulkDeleteSelected}
-              className="px-3 py-1 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-bold flex items-center gap-1.5 cursor-pointer"
-            >
-              {isBulkDeleting ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="w-3.5 h-3.5" />
+            <>
+              {selectedShortcutIds.size >= 2 && (
+                <button
+                  type="button"
+                  onClick={handleGroupSelectedIntoFolder}
+                  className="px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                  <span>Agrupar em Pasta</span>
+                </button>
               )}
-              <span>Excluir selecionados</span>
-            </button>
+              <button
+                type="button"
+                disabled={isBulkDeleting}
+                onClick={handleBulkDeleteSelected}
+                className="px-3 py-1 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                {isBulkDeleting ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="w-3.5 h-3.5" />
+                )}
+                <span>Excluir selecionados</span>
+              </button>
+            </>
           )}
         </div>
       )}

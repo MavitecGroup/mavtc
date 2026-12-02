@@ -11,11 +11,7 @@ import {
   XCircle,
   Loader2,
   X,
-  Mail,
-  Phone,
-  Briefcase,
   Shield,
-  Key,
 } from 'lucide-react';
 import { userService } from '../services/userService';
 import { profileService } from '../services/profileService';

@@ -333,9 +333,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const res = await fetch(`${serverUrl}/api/auth/login`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: msg.email, password: msg.password }),
+          body: JSON.stringify({
+            email: msg.email,
+            password: msg.password,
+            ...(msg.totpCode ? { totpCode: msg.totpCode } : {}),
+          }),
         });
         const json = await res.json().catch(() => ({}));
+        if (json.requires2FA) {
+          return sendResponse({
+            ok: false,
+            requires2FA: true,
+            error: json.error || json.message || 'Informe o código 2FA de 6 dígitos.',
+          });
+        }
         if (!res.ok || !json.token) {
           throw new Error(json.error || 'Falha ao autenticar no MAVTC');
         }
@@ -346,6 +357,103 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           tenantId: json.user?.tenantId || null,
         });
         return sendResponse({ ok: true, user: json.user, serverUrl });
+      }
+
+      if (msg.type === 'SYNC_SESSION') {
+        const serverUrl = normalizeServerUrl(msg.serverUrl);
+        if (!msg.token) throw new Error('Token ausente');
+        const verifyRes = await fetch(`${serverUrl}/api/auth/me`, {
+          headers: { Authorization: `Bearer ${msg.token}` },
+        });
+        if (!verifyRes.ok) throw new Error('Sessão inválida');
+        const meJson = await verifyRes.json().catch(() => ({}));
+        if (!meJson?.user) throw new Error('Usuário não encontrado');
+        await setSession({
+          serverUrl,
+          token: msg.token,
+          user: meJson.user,
+          tenantId: meJson.user.tenantId || null,
+        });
+        return sendResponse({ ok: true, user: meJson.user, serverUrl });
+      }
+
+      if (msg.type === 'GET_CREDENTIAL') {
+        const { credential } = await fetchBestCredential(msg.shortcutId);
+        return sendResponse({
+          ok: true,
+          credential: {
+            login: credential.login || '',
+            password: credential.password || '',
+            extraCode: credential.extraCode || '',
+            totpCode: credential.totpCode || '',
+          },
+        });
+      }
+
+      if (msg.type === 'CAPTURE_ACTIVE_TAB') {
+        const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+        if (!activeTab?.id || !activeTab?.url || (!activeTab.url.startsWith('http://') && !activeTab.url.startsWith('https://'))) {
+          throw new Error('Abra uma página web de login para capturar as credenciais.');
+        }
+        const results = await chrome.scripting.executeScript({
+          target: { tabId: activeTab.id, allFrames: true },
+          func: () => {
+            const pwdInput = Array.from(document.querySelectorAll('input[type="password"]')).find(
+              (el) => el.value && el.value.length > 0
+            );
+            const loginInput = Array.from(
+              document.querySelectorAll('input[type="email"], input[type="text"], input[name*="user" i], input[name*="login" i], input[name*="email" i]')
+            ).find((el) => el.value && el.value.trim().length > 0 && el !== pwdInput);
+            return {
+              login: loginInput ? loginInput.value.trim() : '',
+              password: pwdInput ? pwdInput.value : '',
+            };
+          },
+        });
+        const found = results
+          .map((r) => r?.result)
+          .find((r) => r && (r.login || r.password));
+        if (!found || (!found.login && !found.password)) {
+          throw new Error('Digite o login/senha no formulário da aba antes de clicar em Salvar.');
+        }
+
+        const tabHost = new URL(activeTab.url).hostname.toLowerCase();
+        const shortcutsData = await apiFetch('/api/shortcuts');
+        const all = [...(shortcutsData.personal || []), ...(shortcutsData.principal || [])];
+        let targetShortcut = all.find((s) => {
+          try {
+            return new URL(s.url).hostname.toLowerCase() === tabHost;
+          } catch {
+            return false;
+          }
+        });
+
+        if (!targetShortcut) {
+          const cleanName = (activeTab.title || tabHost).trim().slice(0, 60);
+          const created = await apiFetch('/api/shortcuts', {
+            method: 'POST',
+            body: JSON.stringify({
+              nome: cleanName,
+              url: activeTab.url,
+              tipo: 'external',
+              grupo: 'Geral',
+              categoria: 'Cofre',
+              is_principal: false,
+            }),
+          });
+          targetShortcut = created.shortcut || created;
+        }
+
+        await apiFetch(`/api/credentials/shortcut/${targetShortcut.id}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            scope: 'personal',
+            login: found.login,
+            password: found.password,
+            comments: 'Capturado via extensão MAVTC',
+          }),
+        });
+        return sendResponse({ ok: true, shortcutName: targetShortcut.nome });
       }
 
       if (msg.type === 'LOGOUT') {

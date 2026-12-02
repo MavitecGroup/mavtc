@@ -1,5 +1,6 @@
 const pool = require('../config/database');
 const { encryptField, decryptField } = require('../services/cryptoService');
+const { generateTotpCode, normalizeTotpSecret } = require('../services/totpService');
 
 const ADMIN_ROLES = ['SUPER_ADMIN', 'TENANT_ADMIN'];
 
@@ -64,6 +65,13 @@ async function getAuthorizedShortcut(shortcutId, user) {
 function decryptCredentialRow(row, { tenantId, shortcutId, scope }) {
   if (!row) return null;
   const ctx = { tenantId, shortcutId, scope };
+  const totpSecret = row.totp_secret_enc ? decryptField(row.totp_secret_enc, ctx) : '';
+  let totpData = null;
+  if (totpSecret) {
+    try {
+      totpData = generateTotpCode(totpSecret);
+    } catch {}
+  }
   return {
     id: row.id,
     scope: row.scope,
@@ -72,6 +80,9 @@ function decryptCredentialRow(row, { tenantId, shortcutId, scope }) {
     password: decryptField(row.password_enc, ctx),
     extraCode: decryptField(row.extra_code_enc, ctx),
     comments: decryptField(row.comments_enc, ctx),
+    totpSecret,
+    totpCode: totpData?.code || '',
+    totpRemainingSeconds: totpData?.remainingSeconds || 0,
     updatedAt: row.updated_at,
   };
 }
@@ -191,7 +202,15 @@ async function upsertShortcutCredential(req, res) {
     return res.status(403).json({ error: 'Usuários observadores (VIEWER) não têm permissão para salvar senhas' });
   }
 
-  const { scope = 'personal', targetUserId: rawTargetUserId, login = '', password = '', extraCode = '', comments = '' } = req.body || {};
+  const {
+    scope = 'personal',
+    targetUserId: rawTargetUserId,
+    login = '',
+    password = '',
+    extraCode = '',
+    comments = '',
+    totpSecret = '',
+  } = req.body || {};
   if (!['personal', 'shared'].includes(scope)) {
     return res.status(400).json({ error: 'Escopo inválido. Use "personal" ou "shared"' });
   }
@@ -200,9 +219,18 @@ async function upsertShortcutCredential(req, res) {
   const cleanPassword = String(password ?? '');
   const cleanExtraCode = String(extraCode ?? '').trim();
   const cleanComments = String(comments ?? '').trim();
+  const cleanTotpSecret = normalizeTotpSecret(totpSecret);
 
-  if (!cleanLogin && !cleanPassword && !cleanExtraCode && !cleanComments) {
-    return res.status(400).json({ error: 'Informe ao menos código, login, senha ou comentário para salvar' });
+  if (cleanTotpSecret) {
+    try {
+      generateTotpCode(cleanTotpSecret);
+    } catch {
+      return res.status(400).json({ error: 'Chave 2FA (TOTP) inválida. Use uma chave Base32 ou URI otpauth://.' });
+    }
+  }
+
+  if (!cleanLogin && !cleanPassword && !cleanExtraCode && !cleanComments && !cleanTotpSecret) {
+    return res.status(400).json({ error: 'Informe ao menos código, login, senha, chave 2FA ou comentário para salvar' });
   }
 
   try {
@@ -240,6 +268,7 @@ async function upsertShortcutCredential(req, res) {
     const passwordEnc = encryptField(cleanPassword, encCtx);
     const extraCodeEnc = encryptField(cleanExtraCode, encCtx);
     const commentsEnc = encryptField(cleanComments, encCtx);
+    const totpSecretEnc = encryptField(cleanTotpSecret, encCtx);
 
     const existing = effectiveUserId
       ? await pool.query(
@@ -261,22 +290,23 @@ async function upsertShortcutCredential(req, res) {
              password_enc = $2,
              extra_code_enc = $3,
              comments_enc = $4,
-             scope = $5,
-             updated_by = $6,
+             totp_secret_enc = $5,
+             scope = $6,
+             updated_by = $7,
              updated_at = NOW()
-         WHERE id = $7
+         WHERE id = $8
          RETURNING *`,
-        [loginEnc, passwordEnc, extraCodeEnc, commentsEnc, scope, req.user.id, existing.rows[0].id]
+        [loginEnc, passwordEnc, extraCodeEnc, commentsEnc, totpSecretEnc, scope, req.user.id, existing.rows[0].id]
       );
       savedRow = upd.rows[0];
     } else {
       action = 'CREATE';
       const ins = await pool.query(
         `INSERT INTO shortcut_credentials
-           (tenant_id, shortcut_id, user_id, scope, login_enc, password_enc, extra_code_enc, comments_enc, updated_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+           (tenant_id, shortcut_id, user_id, scope, login_enc, password_enc, extra_code_enc, comments_enc, totp_secret_enc, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
          RETURNING *`,
-        [req.user.tenantId, shortcutId, effectiveUserId, scope, loginEnc, passwordEnc, extraCodeEnc, commentsEnc, req.user.id]
+        [req.user.tenantId, shortcutId, effectiveUserId, scope, loginEnc, passwordEnc, extraCodeEnc, commentsEnc, totpSecretEnc, req.user.id]
       );
       savedRow = ins.rows[0];
     }

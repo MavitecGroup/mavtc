@@ -124,6 +124,30 @@ export const desktopService = {
     return res.data;
   },
 
+  async reorderShortcuts(
+    items: Array<{ id: number; ordem: number }>,
+    authenticated = true
+  ): Promise<{ success: boolean }> {
+    if (!authenticated) {
+      const orderMap = new Map(items.map((i) => [i.id, i.ordem]));
+      const all = readLocalShortcuts().map((item) =>
+        orderMap.has(item.id) ? { ...item, ordem: orderMap.get(item.id)! } : item
+      );
+      all.sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0));
+      writeLocalShortcuts(all);
+      return { success: true };
+    }
+    const res = await api.put('/shortcuts/reorder', { items });
+    return res.data;
+  },
+
+  async refreshFaviconsBatch(
+    scope: 'personal' | 'principal' | 'all' = 'personal'
+  ): Promise<{ success: boolean; totalChecked: number; updatedCount: number }> {
+    const res = await api.post('/shortcuts/refresh-favicons', { scope });
+    return res.data;
+  },
+
   async importShortcuts(
     items: Array<{ nome: string; url: string; grupo?: string; categoria?: string; icone?: string }>,
     isPrincipal: boolean,

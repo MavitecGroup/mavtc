@@ -20,6 +20,7 @@ export interface User {
   avatarUrl?: string | null;
   tenantName?: string;
   tenantSlug?: string;
+  totpEnabled?: boolean;
 }
 
 export interface Profile {
@@ -71,6 +72,9 @@ export interface ShortcutCredential {
   password: string;
   extraCode?: string;
   comments: string;
+  totpSecret?: string;
+  totpCode?: string;
+  totpRemainingSeconds?: number;
   updatedAt?: string;
 }
 
