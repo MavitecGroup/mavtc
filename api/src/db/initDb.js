@@ -102,9 +102,54 @@ async function initDb(pool) {
         updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
       );
       ALTER TABLE desktop_shortcuts ADD COLUMN IF NOT EXISTS grupo VARCHAR(64) DEFAULT 'Geral';
+      ALTER TABLE desktop_shortcuts ADD COLUMN IF NOT EXISTS urls JSONB DEFAULT '[]';
       CREATE INDEX IF NOT EXISTS idx_shortcuts_tenant ON desktop_shortcuts(tenant_id);
       CREATE INDEX IF NOT EXISTS idx_shortcuts_user ON desktop_shortcuts(user_id);
       CREATE INDEX IF NOT EXISTS idx_shortcuts_principal ON desktop_shortcuts(is_principal);
+    `);
+
+    // 7. Tabela de Credenciais Criptografadas por Atalho (Cofre com Governança)
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS shortcut_credentials (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        shortcut_id INTEGER NOT NULL REFERENCES desktop_shortcuts(id) ON DELETE CASCADE,
+        user_id UUID REFERENCES users(id) ON DELETE CASCADE,
+        scope VARCHAR(16) NOT NULL DEFAULT 'personal',
+        login_enc TEXT,
+        password_enc TEXT,
+        extra_code_enc TEXT,
+        comments_enc TEXT,
+        updated_by UUID REFERENCES users(id) ON DELETE SET NULL,
+        created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+      );
+      ALTER TABLE shortcut_credentials ADD COLUMN IF NOT EXISTS extra_code_enc TEXT;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_cred_unique_personal
+        ON shortcut_credentials(tenant_id, shortcut_id, user_id) WHERE user_id IS NOT NULL;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_cred_unique_shared
+        ON shortcut_credentials(tenant_id, shortcut_id) WHERE user_id IS NULL;
+      CREATE INDEX IF NOT EXISTS idx_cred_shortcut ON shortcut_credentials(shortcut_id);
+      CREATE INDEX IF NOT EXISTS idx_cred_tenant_user ON shortcut_credentials(tenant_id, user_id);
+    `);
+
+    // 8. Tabela de Auditoria de Governança do Cofre
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS credential_audit_logs (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        shortcut_id INTEGER REFERENCES desktop_shortcuts(id) ON DELETE SET NULL,
+        credential_id UUID REFERENCES shortcut_credentials(id) ON DELETE SET NULL,
+        actor_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        target_user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        action VARCHAR(32) NOT NULL,
+        scope VARCHAR(16) NOT NULL DEFAULT 'personal',
+        ip_address VARCHAR(64),
+        user_agent TEXT,
+        created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_cred_audit_tenant_created ON credential_audit_logs(tenant_id, created_at DESC);
+      CREATE INDEX IF NOT EXISTS idx_cred_audit_shortcut ON credential_audit_logs(shortcut_id);
     `);
 
     // Seed Inicial

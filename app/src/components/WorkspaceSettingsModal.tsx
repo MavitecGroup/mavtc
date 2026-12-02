@@ -23,7 +23,11 @@ import {
   Moon,
   Globe,
   Sparkles,
+  Download,
+  KeyRound,
+  CheckCircle2,
 } from 'lucide-react';
+import { listenExtensionPresence } from '../utils/extensionBridge';
 import { toast } from 'sonner';
 import type {
   DesktopShortcut,
@@ -34,6 +38,7 @@ import { useTheme } from '../store/ThemeContext';
 import { desktopService } from '../services/desktopService';
 import { api } from '../services/api';
 import { PRESET_TOOLS_CATALOG } from '../data/presetToolsCatalog';
+import { AdaptiveLogo } from './shared/AdaptiveLogo';
 
 const ROLES_LIST = [
   { id: 'SUPER_ADMIN', label: 'Super Admin' },
@@ -61,7 +66,7 @@ interface WorkspaceSettingsModalProps {
   onRefreshShortcuts: () => Promise<void>;
 }
 
-type SettingsSection = 'shortcuts' | 'appearance' | 'categories' | 'access';
+type SettingsSection = 'shortcuts' | 'appearance' | 'categories' | 'extension' | 'access';
 
 export function WorkspaceSettingsModal({
   open,
@@ -91,7 +96,18 @@ export function WorkspaceSettingsModal({
   const [renamingKey, setRenamingKey] = useState<{ field: 'grupo' | 'categoria'; oldVal: string } | null>(null);
   const [renameText, setRenameText] = useState('');
   const [isUpdatingBulk, setIsUpdatingBulk] = useState(false);
+  const [extStatus, setExtStatus] = useState<{ installed: boolean; authenticated: boolean }>({
+    installed: false,
+    authenticated: false,
+  });
   const logoFileRef = useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    if (!open) return;
+    return listenExtensionPresence((installed, authenticated = false) => {
+      setExtStatus({ installed, authenticated });
+    });
+  }, [open]);
 
   const gruposCount = useMemo(() => {
     const map = new Map<string, number>();
@@ -200,6 +216,7 @@ export function WorkspaceSettingsModal({
     { id: 'shortcuts', label: 'Atalhos', icon: Plus },
     { id: 'appearance', label: 'Aparência & Grade', icon: Palette },
     { id: 'categories', label: `${parentLabel} & ${childLabel}`, icon: FolderTree },
+    { id: 'extension', label: 'Extensão Auto-Login', icon: Download },
     ...(isPrincipal && canEditPrincipal
       ? [{ id: 'access' as const, label: 'Usuários & Setores', icon: Shield }]
       : []),
@@ -207,7 +224,7 @@ export function WorkspaceSettingsModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4">
-      <div className="w-full max-w-3xl h-[620px] max-h-[90vh] flex flex-col bg-slate-900 border border-cyan-400/25 rounded-3xl shadow-2xl overflow-hidden text-white">
+      <div className="w-full max-w-4xl h-[640px] max-h-[90vh] flex flex-col bg-slate-900 border border-cyan-400/25 rounded-3xl shadow-2xl overflow-hidden text-white">
         {/* Topo */}
         <div className="px-6 py-4 border-b border-white/10 bg-gradient-to-r from-[#071530] via-[#0b234d] to-[#081a3a] flex items-center justify-between gap-4">
           <div className="flex items-center gap-2.5">
@@ -233,7 +250,7 @@ export function WorkspaceSettingsModal({
         </div>
 
         {/* Navegação em Abas */}
-        <div className="px-6 pt-3 pb-0 border-b border-white/10 bg-slate-950/40 flex items-center gap-1 overflow-x-auto">
+        <div className="px-6 pt-3 pb-0 border-b border-white/10 bg-slate-950/40 flex flex-wrap items-center gap-1">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const active = section === tab.id;
@@ -242,13 +259,13 @@ export function WorkspaceSettingsModal({
                 key={tab.id}
                 type="button"
                 onClick={() => setSection(tab.id)}
-                className={`px-3.5 py-2.5 text-xs font-bold flex items-center gap-1.5 border-b-2 transition-all whitespace-nowrap cursor-pointer ${
+                className={`px-3 py-2.5 text-xs font-bold flex items-center gap-1.5 border-b-2 transition-all whitespace-nowrap cursor-pointer ${
                   active
                     ? 'border-cyan-400 text-cyan-300'
                     : 'border-transparent text-slate-400 hover:text-white'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{tab.label}</span>
               </button>
             );
@@ -256,7 +273,7 @@ export function WorkspaceSettingsModal({
         </div>
 
         {/* Conteúdo */}
-        <div className="p-6 overflow-y-auto flex-1 space-y-5">
+        <div className="p-6 overflow-y-auto overflow-x-hidden flex-1 space-y-5">
           {/* ABA 1: ATALHOS */}
           {section === 'shortcuts' && (
             <div className="space-y-3">
@@ -455,11 +472,19 @@ export function WorkspaceSettingsModal({
                 <div className="p-4 rounded-2xl border border-white/10 bg-white/[0.02] flex flex-col sm:flex-row items-center justify-between gap-4">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="h-11 px-3 rounded-xl bg-slate-950 border border-white/10 flex items-center justify-center shrink-0">
-                      <img
-                        src={appearance.customLogoUrl || '/assets/mavtc-icon.png'}
-                        alt="Logo Preview"
-                        className="h-8 max-w-[140px] object-contain"
-                      />
+                      {appearance.customLogoUrl ? (
+                        <AdaptiveLogo
+                          src={appearance.customLogoUrl}
+                          alt="Logo Preview"
+                          className="h-8 max-w-[140px] object-contain"
+                        />
+                      ) : (
+                        <img
+                          src="/assets/mavtc-icon.png"
+                          alt="Logo Preview"
+                          className="h-8 max-w-[140px] object-contain"
+                        />
+                      )}
                     </div>
                     <div className="min-w-0">
                       <p className="text-xs font-bold text-white">
@@ -687,6 +712,82 @@ export function WorkspaceSettingsModal({
                   )}
                 </div>
               ))}
+            </div>
+          )}
+
+          {/* ABA: EXTENSÃO AUTO-LOGIN */}
+          {section === 'extension' && (
+            <div className="space-y-5">
+              <div className="p-4 rounded-2xl border border-cyan-400/25 bg-gradient-to-br from-cyan-500/10 via-slate-900 to-indigo-500/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="flex items-start gap-3 min-w-0 flex-1">
+                  <div className="w-11 h-11 rounded-xl bg-cyan-500/20 border border-cyan-400/30 text-cyan-300 flex items-center justify-center shrink-0">
+                    <KeyRound className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-white">
+                      Extensão MAVTC Auto-Login (Chrome / Edge / Brave)
+                    </h3>
+                    <p className="text-xs text-slate-300 mt-0.5">
+                      Clique no atalho e entre automaticamente nos seus sistemas usando o cofre criptografado.
+                    </p>
+                    <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold">
+                      {extStatus.installed ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-400/30">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          {extStatus.authenticated
+                            ? 'Extensão instalada e conectada'
+                            : 'Extensão instalada (faça login no ícone da extensão)'}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-400/30">
+                          Extensão ainda não detectada neste navegador
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <a
+                  href="/downloads/mavtc-autologin-extension.zip"
+                  download="mavtc-autologin-extension.zip"
+                  onClick={() => toast.success('Download da extensão iniciado!')}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-black transition-colors shrink-0 shadow-lg shadow-cyan-500/20"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Baixar Extensão (.zip)</span>
+                </a>
+              </div>
+
+              <div className="p-4 rounded-2xl border border-white/10 bg-white/[0.02] space-y-3">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-300">
+                  Como instalar em 1 minuto
+                </h4>
+                <ol className="space-y-2 text-xs text-slate-300 list-decimal list-inside">
+                  <li>
+                    Clique em <strong className="text-white">Baixar Extensão (.zip)</strong> e extraia a pasta no seu computador.
+                  </li>
+                  <li>
+                    No navegador, acesse{' '}
+                    <code className="px-1.5 py-0.5 rounded bg-slate-950 text-cyan-300 border border-white/10">
+                      chrome://extensions
+                    </code>{' '}
+                    (ou{' '}
+                    <code className="px-1.5 py-0.5 rounded bg-slate-950 text-cyan-300 border border-white/10">
+                      edge://extensions
+                    </code>
+                    ).
+                  </li>
+                  <li>
+                    Ative o <strong className="text-white">Modo do desenvolvedor</strong> no canto superior direito.
+                  </li>
+                  <li>
+                    Clique em <strong className="text-white">Carregar sem compactação</strong> e selecione a pasta extraída.
+                  </li>
+                  <li>
+                    Clique no ícone do <strong className="text-white">MAVTC Cofre</strong> na barra do navegador e entre com sua senha única do MAVTC.
+                  </li>
+                </ol>
+              </div>
             </div>
           )}
 

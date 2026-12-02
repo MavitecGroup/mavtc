@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './store/AuthContext';
 import { AppLayout } from './components/layout/AppLayout';
 import { Login } from './pages/Login';
+import { PrivacyPolicy } from './pages/PrivacyPolicy';
 import { DesktopWorkspace } from './pages/DesktopWorkspace';
 import { Users } from './pages/Users';
 import { Profiles } from './pages/Profiles';
@@ -49,6 +50,8 @@ export function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Login initialMode="register" />} />
+      <Route path="/privacidade" element={<PrivacyPolicy />} />
+      <Route path="/privacy" element={<PrivacyPolicy />} />
 
       <Route
         path="/"

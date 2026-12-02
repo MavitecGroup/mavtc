@@ -11,6 +11,9 @@ module.exports = {
     cookieSecret: process.env.COOKIE_SECRET || 'mavtc_cookie_secret_key_2026',
     tokenExpiresInHours: 24,
   },
+  vault: {
+    encryptionKey: process.env.VAULT_ENCRYPTION_KEY || '',
+  },
   corsOrigin: process.env.CORS_ORIGIN || 'http://localhost:5173',
   cloudflare: {
     apiToken: process.env.CLOUDFLARE_API_TOKEN || '',

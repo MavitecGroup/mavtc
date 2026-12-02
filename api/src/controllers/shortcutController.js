@@ -27,19 +27,31 @@ async function resolveFavicon(targetUrl) {
     const domain = parsed.hostname.toLowerCase();
     const apexDomain = extractApexDomain(domain);
 
-    // 1. Tentar descoberta profunda com o motor seguro appIconService (prioriza SVG, apple-touch-icon e PNGs HD)
+    // 1. Descoberta profunda HD com avaliação real de resolução (prioriza SVG, apple-touch-icon e PNGs >= 128px)
+    let bestIcon = null;
     try {
-      const icon = await discoverIcon(parsed.origin);
-      if (icon && icon.url) {
-        return icon.url;
-      }
-    } catch (e) {}
+      bestIcon = await discoverIcon(parsed.href);
+    } catch {}
 
-    // 2. Fallback de alta fidelidade (256px)
-    if (apexDomain) {
-      return `https://www.google.com/s2/favicons?domain=${apexDomain}&sz=256`;
+    // 2. Se for subdomínio (ex: app.empresa.com.br) e não achou ícone HD (>= 96px), tenta também no domínio raiz
+    const bestMinSide = bestIcon ? Math.min(bestIcon.width || 0, bestIcon.height || 0) : 0;
+    if ((!bestIcon || (!bestIcon.isVector && bestMinSide < 96)) && apexDomain && apexDomain !== domain) {
+      try {
+        const apexIcon = await discoverIcon(`https://${apexDomain}`);
+        if (apexIcon && (!bestIcon || (apexIcon.score || 0) > (bestIcon.score || 0))) {
+          bestIcon = apexIcon;
+        }
+      } catch {}
     }
-    return `https://www.google.com/s2/favicons?domain=${domain}&sz=256`;
+
+    const finalMinSide = bestIcon ? Math.min(bestIcon.width || 0, bestIcon.height || 0) : 0;
+    if (bestIcon?.url && (bestIcon.isVector || finalMinSide >= 48)) {
+      return bestIcon.url;
+    }
+
+    // 3. Fallback HD do Google Favicon V2 (256px) quando o site só expõe .ico 16x16/32x32 ou bloqueia scraper
+    const targetForGoogle = apexDomain ? `https://${apexDomain}` : parsed.origin;
+    return `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(targetForGoogle)}&size=256`;
   } catch (err) {
     return 'globe';
   }
@@ -66,12 +78,31 @@ async function listShortcuts(req, res) {
 
     const [principalRes, personalRes] = await Promise.all([
       pool.query(
-        'SELECT * FROM desktop_shortcuts WHERE tenant_id = $1 AND is_principal = TRUE AND ativo = TRUE ORDER BY ordem ASC, id ASC',
-        [tenantId]
+        `SELECT ds.*,
+                EXISTS(
+                  SELECT 1 FROM shortcut_credentials sc
+                  WHERE sc.shortcut_id = ds.id AND sc.tenant_id = $1 AND sc.user_id = $2
+                ) AS has_personal_credential,
+                EXISTS(
+                  SELECT 1 FROM shortcut_credentials sc
+                  WHERE sc.shortcut_id = ds.id AND sc.tenant_id = $1 AND sc.user_id IS NULL
+                ) AS has_shared_credential
+         FROM desktop_shortcuts ds
+         WHERE ds.tenant_id = $1 AND ds.is_principal = TRUE AND ds.ativo = TRUE
+         ORDER BY ds.ordem ASC, ds.id ASC`,
+        [tenantId, userId]
       ),
       userId
         ? pool.query(
-            'SELECT * FROM desktop_shortcuts WHERE tenant_id = $1 AND user_id = $2 AND ativo = TRUE ORDER BY ordem ASC, id ASC',
+            `SELECT ds.*,
+                    EXISTS(
+                      SELECT 1 FROM shortcut_credentials sc
+                      WHERE sc.shortcut_id = ds.id AND sc.tenant_id = $1 AND sc.user_id = $2
+                    ) AS has_personal_credential,
+                    FALSE AS has_shared_credential
+             FROM desktop_shortcuts ds
+             WHERE ds.tenant_id = $1 AND ds.user_id = $2 AND ds.ativo = TRUE
+             ORDER BY ds.ordem ASC, ds.id ASC`,
             [tenantId, userId]
           )
         : { rows: [] },
@@ -89,11 +120,42 @@ async function listShortcuts(req, res) {
   }
 }
 
+function sanitizeTabGroupUrls(rawUrls) {
+  if (!Array.isArray(rawUrls)) return [];
+  const cleaned = [];
+  for (const item of rawUrls) {
+    if (!item) continue;
+    const rawUrl = typeof item === 'string' ? item : item.url;
+    if (!rawUrl || typeof rawUrl !== 'string') continue;
+    let u = rawUrl.trim();
+    if (!u) continue;
+    if (!/^https?:\/\//i.test(u) && !u.startsWith('/')) {
+      u = `https://${u}`;
+    }
+    const entry = {
+      nome: typeof item === 'object' && item.nome ? String(item.nome).trim().slice(0, 80) : '',
+      url: u,
+    };
+    if (typeof item === 'object' && item.shortcutId) {
+      entry.shortcutId = Number(item.shortcutId);
+    }
+    cleaned.push(entry);
+    if (cleaned.length >= 25) break;
+  }
+  return cleaned;
+}
+
 // POST /api/shortcuts -> Cria um atalho
 async function createShortcut(req, res) {
-  const { nome, descricao, url, tipo, icone, cor_fundo, grupo, categoria, is_principal } = req.body || {};
-  if (!nome || !url) {
+  const { nome, descricao, url, tipo, icone, cor_fundo, grupo, categoria, is_principal, urls } = req.body || {};
+  const cleanUrls = tipo === 'tab_group' ? sanitizeTabGroupUrls(urls) : [];
+  const effectiveUrl = (url && String(url).trim()) || cleanUrls[0]?.url || '';
+
+  if (!nome || !effectiveUrl) {
     return res.status(400).json({ error: 'Nome e URL são obrigatórios' });
+  }
+  if (tipo === 'tab_group' && cleanUrls.length === 0) {
+    return res.status(400).json({ error: 'Adicione ao menos 1 URL no Grupo de Abas' });
   }
 
   const isPrincipal = Boolean(is_principal);
@@ -109,12 +171,12 @@ async function createShortcut(req, res) {
 
     let finalIcone = icone;
     if (!finalIcone || finalIcone === 'globe') {
-      finalIcone = await resolveFavicon(url);
+      finalIcone = tipo === 'tab_group' ? 'layers' : await resolveFavicon(effectiveUrl);
     }
 
     const result = await pool.query(
-      `INSERT INTO desktop_shortcuts (tenant_id, user_id, nome, descricao, url, tipo, icone, cor_fundo, grupo, categoria, is_principal, ordem)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, (
+      `INSERT INTO desktop_shortcuts (tenant_id, user_id, nome, descricao, url, tipo, icone, cor_fundo, grupo, categoria, is_principal, urls, ordem)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, (
          SELECT COALESCE(MAX(ordem), 0) + 1 FROM desktop_shortcuts WHERE tenant_id = $1 AND is_principal = $11 AND user_id IS NOT DISTINCT FROM $2
        ))
        RETURNING *`,
@@ -123,13 +185,14 @@ async function createShortcut(req, res) {
         userId,
         nome.trim(),
         descricao?.trim() || null,
-        url.trim(),
+        effectiveUrl,
         tipo || 'external',
         finalIcone || 'globe',
         cor_fundo || '#0284c7',
         (grupo?.trim() || 'Geral').slice(0, 64),
         (categoria?.trim() || 'Geral').slice(0, 64),
         isPrincipal,
+        JSON.stringify(cleanUrls),
       ]
     );
 
@@ -143,7 +206,7 @@ async function createShortcut(req, res) {
 // PUT /api/shortcuts/:id -> Atualiza um atalho
 async function updateShortcut(req, res) {
   const { id } = req.params;
-  const { nome, descricao, url, tipo, icone, cor_fundo, grupo, categoria, ordem } = req.body || {};
+  const { nome, descricao, url, tipo, icone, cor_fundo, grupo, categoria, ordem, urls } = req.body || {};
   const isAdmin = ['SUPER_ADMIN', 'TENANT_ADMIN'].includes(req.user.role);
 
   try {
@@ -164,9 +227,15 @@ async function updateShortcut(req, res) {
       return res.status(403).json({ error: 'Sem permissão para alterar este atalho pessoal' });
     }
 
+    const nextTipo = tipo || shortcut.tipo;
+    const cleanUrls = urls !== undefined
+      ? (nextTipo === 'tab_group' ? sanitizeTabGroupUrls(urls) : [])
+      : null;
+    const effectiveUrl = (url && String(url).trim()) || cleanUrls?.[0]?.url || undefined;
+
     let finalIcone = icone || shortcut.icone;
-    if (url && url !== shortcut.url && (!icone || icone === 'globe')) {
-      finalIcone = await resolveFavicon(url);
+    if (effectiveUrl && effectiveUrl !== shortcut.url && (!icone || icone === 'globe')) {
+      finalIcone = nextTipo === 'tab_group' ? 'layers' : await resolveFavicon(effectiveUrl);
     }
 
     const result = await pool.query(
@@ -180,19 +249,21 @@ async function updateShortcut(req, res) {
            grupo = COALESCE($7, grupo),
            categoria = COALESCE($8, categoria),
            ordem = COALESCE($9, ordem),
+           urls = COALESCE($10::jsonb, urls),
            updated_at = NOW()
-       WHERE id = $10
+       WHERE id = $11
        RETURNING *`,
       [
         nome?.trim(),
         descricao?.trim(),
-        url?.trim(),
+        effectiveUrl,
         tipo,
         finalIcone,
         cor_fundo,
         grupo !== undefined ? (grupo?.trim() || 'Geral').slice(0, 64) : null,
         categoria !== undefined ? (categoria?.trim() || 'Geral').slice(0, 64) : null,
         ordem !== undefined ? Number(ordem) : null,
+        cleanUrls !== null ? JSON.stringify(cleanUrls) : null,
         id,
       ]
     );

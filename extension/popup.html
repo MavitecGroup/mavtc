@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>MAVTC Auto-Login</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <div class="container">
+      <header class="header">
+        <div class="brand">
+          <img src="icons/icon128.png" alt="MAVTC" class="logo" />
+          <div>
+            <h1>MAVTC Cofre</h1>
+            <p class="subtitle">Auto-Login Corporativo</p>
+          </div>
+        </div>
+        <button id="logoutBtn" class="btn-ghost hidden" title="Sair">Sair</button>
+      </header>
+
+      <!-- Tela de Login -->
+      <section id="loginSection" class="section hidden">
+        <form id="loginForm" class="form">
+          <label>
+            <span>Servidor MAVTC (HTTPS)</span>
+            <input type="url" id="serverUrl" value="https://mavtc.com" required pattern="https://.*" placeholder="https://mavtc.com" />
+          </label>
+          <label>
+            <span>E-mail</span>
+            <input type="email" id="email" required placeholder="voce@empresa.com.br" />
+          </label>
+          <label>
+            <span>Senha</span>
+            <input type="password" id="password" required placeholder="Sua senha única do MAVTC" />
+          </label>
+          <div id="loginError" class="error hidden"></div>
+          <button type="submit" id="loginSubmit" class="btn-primary">Conectar ao Cofre</button>
+        </form>
+      </section>
+
+      <!-- Tela Logada -->
+      <section id="vaultSection" class="section hidden">
+        <div class="user-bar">
+          <span id="userName" class="user-name"></span>
+          <span id="serverBadge" class="badge"></span>
+        </div>
+
+        <button id="fillCurrentBtn" class="btn-accent hidden">
+          ⚡ Preencher Aba Atual
+        </button>
+
+        <input
+          type="search"
+          id="searchInput"
+          class="search"
+          placeholder="Buscar aplicativo com senha salva..."
+        />
+
+        <div id="statusMsg" class="status hidden"></div>
+        <div id="shortcutList" class="list"></div>
+      </section>
+
+      <footer class="footer">
+        <a href="https://mavi.tec.br" target="_blank" rel="noopener noreferrer">
+          Mavitec &bull; mavi.tec.br
+        </a>
+        <span class="footer-sep">&bull;</span>
+        <a href="https://mavtc.com/privacidade" target="_blank" rel="noopener noreferrer">
+          Privacidade
+        </a>
+      </footer>
+    </div>
+    <script src="popup.js"></script>
+  </body>
+</html>

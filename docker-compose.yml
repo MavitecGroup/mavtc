@@ -31,6 +31,7 @@ services:
       DATABASE_URL: postgres://mavtc:${POSTGRES_PASSWORD:-mavtc_secret}@postgres:5432/mavtc_db
       JWT_SECRET: ${JWT_SECRET:-mavtc_jwt_super_secret_key_change_me}
       COOKIE_SECRET: ${COOKIE_SECRET:-mavtc_cookie_secret_change_me}
+      VAULT_ENCRYPTION_KEY: ${VAULT_ENCRYPTION_KEY:-}
       CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
       CLOUDFLARE_ZONE_ID: ${CLOUDFLARE_ZONE_ID:-}
       CLOUDFLARE_BASE_DOMAIN: ${CLOUDFLARE_BASE_DOMAIN:-mavtc.com}

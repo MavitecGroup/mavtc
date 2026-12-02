@@ -10,9 +10,15 @@ export interface PresetTool {
 
 export const PRESET_CATALOG_CATEGORIES = [
   "Todos",
+  "Saúde, Clínicas & Odonto",
+  "Laboratórios & Diagnósticos",
+  "Contabilidade & Fiscal",
+  "RH & Departamento Pessoal",
   "Gestão & ERP",
   "Administração & Finanças",
   "Marketing & Vendas",
+  "E-commerce & Logística",
+  "Imobiliário & Educação",
   "Inteligência Artificial & LLMs",
   "Produtividade & Documentos",
   "Design & Criatividade",
@@ -28,7 +34,7 @@ export const PRESET_CATALOG_CATEGORIES = [
   "Bancos de Dados & Analytics",
   "Desenvolvimento & APIs",
   "Comunicação & Omnichannel",
-  "Servidores & Web",
+  "Servidores & Web"
 ] as const;
 
 export const PRESET_TOOLS_CATALOG: PresetTool[] = [
@@ -3771,22 +3777,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "canva-pro",
-    "nome": "Canva",
-    "categoria": "Design & Criatividade",
-    "descricao": "Plataforma intuitiva para criar artes para redes sociais, apresentações, folders e banners visuais.",
-    "url": "https://www.canva.com/login",
-    "icone": "https://www.google.com/s2/favicons?domain=canva.com&sz=128",
-    "tags": [
-      "canva-pro",
-      "canva",
-      "artes",
-      "banners",
-      "design",
-      "redes"
-    ]
-  },
-  {
     "id": "adobe-creative-cloud",
     "nome": "Adobe Creative Cloud",
     "categoria": "Design & Criatividade",
@@ -4287,22 +4277,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "projuris-adv",
-    "nome": "Projuris para Escritórios",
-    "categoria": "Jurídico & Compliance",
-    "descricao": "Software jurídico completo para controle de processos, prazos judiciais e honorários.",
-    "url": "https://app.projuris.com.br",
-    "icone": "https://www.google.com/s2/favicons?domain=projuris.com.br&sz=128",
-    "tags": [
-      "projuris-adv",
-      "projuris para escritórios",
-      "projuris",
-      "processos",
-      "prazos",
-      "jurídico"
-    ]
-  },
-  {
     "id": "projuris-empresas",
     "nome": "Projuris Empresas",
     "categoria": "Jurídico & Compliance",
@@ -4506,23 +4480,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "conselho",
       "governança",
       "esg"
-    ]
-  },
-  {
-    "id": "onepassword",
-    "nome": "1Password Business",
-    "categoria": "Segurança & Senhas",
-    "descricao": "Cofre de senhas corporativo seguro com autenticação de dois fatores e compartilhamento protegido.",
-    "url": "https://my.1password.com",
-    "icone": "https://www.google.com/s2/favicons?domain=1password.com&sz=128",
-    "tags": [
-      "onepassword",
-      "1password business",
-      "1password",
-      "senhas",
-      "cofre",
-      "segurança",
-      "2fa"
     ]
   },
   {
@@ -4940,23 +4897,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "shodan-io",
-    "nome": "Shodan Search Engine",
-    "categoria": "Segurança & Senhas",
-    "descricao": "Motor de busca para encontrar servidores expostos, portas abertas e dispositivos IoT conectados à internet.",
-    "url": "https://www.shodan.io",
-    "icone": "https://www.google.com/s2/favicons?domain=shodan.io&sz=128",
-    "tags": [
-      "shodan-io",
-      "shodan search engine",
-      "shodan",
-      "scanner",
-      "iot",
-      "portas",
-      "segurança"
-    ]
-  },
-  {
     "id": "ibm-cloud",
     "nome": "IBM Cloud Console",
     "categoria": "Nuvem & Infraestrutura",
@@ -4970,23 +4910,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "watson",
       "nuvem",
       "híbrida"
-    ]
-  },
-  {
-    "id": "linode-akamai",
-    "nome": "Akamai Linode Cloud",
-    "categoria": "Nuvem & Infraestrutura",
-    "descricao": "Hospedagem em nuvem simples, confiável e acessível para desenvolvedores e empresas.",
-    "url": "https://cloud.linode.com",
-    "icone": "https://www.google.com/s2/favicons?domain=linode.com&sz=128",
-    "tags": [
-      "linode-akamai",
-      "akamai linode cloud",
-      "linode",
-      "akamai",
-      "vps",
-      "linux",
-      "nuvem"
     ]
   },
   {
@@ -5263,22 +5186,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "cloudflare-r2",
-    "nome": "Cloudflare R2 Object Storage",
-    "categoria": "Nuvem & Infraestrutura",
-    "descricao": "Armazenamento de arquivos compatível com S3 com zero taxa de transferência de dados.",
-    "url": "https://dash.cloudflare.com",
-    "icone": "https://www.google.com/s2/favicons?domain=cloudflare.com&sz=128",
-    "tags": [
-      "cloudflare-r2",
-      "cloudflare r2 object storage",
-      "cloudflare",
-      "r2",
-      "s3",
-      "storage"
-    ]
-  },
-  {
     "id": "resend-email",
     "nome": "Resend Developer Email",
     "categoria": "Nuvem & Infraestrutura",
@@ -5368,23 +5275,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "túnel",
       "local",
       "dev"
-    ]
-  },
-  {
-    "id": "datadog-hq",
-    "nome": "Datadog Cloud Monitoring",
-    "categoria": "Monitoramento & Métricas",
-    "descricao": "Observabilidade completa em nuvem unindo métricas, traces APM, logs e segurança.",
-    "url": "https://app.datadoghq.com",
-    "icone": "https://www.google.com/s2/favicons?domain=datadoghq.com&sz=128",
-    "tags": [
-      "datadog-hq",
-      "datadog cloud monitoring",
-      "datadog",
-      "apm",
-      "logs",
-      "métricas",
-      "observabilidade"
     ]
   },
   {
@@ -5608,21 +5498,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "prometheus-hub",
-    "nome": "Prometheus Monitoring",
-    "categoria": "Monitoramento & Métricas",
-    "descricao": "Sistema líder de monitoramento e alertas baseado em métricas de séries temporais para Kubernetes.",
-    "url": "https://prometheus.io",
-    "icone": "https://www.google.com/s2/favicons?domain=prometheus.io&sz=128",
-    "tags": [
-      "prometheus-hub",
-      "prometheus monitoring",
-      "prometheus",
-      "métricas",
-      "kubernetes"
-    ]
-  },
-  {
     "id": "victoriametrics",
     "nome": "VictoriaMetrics Cloud",
     "categoria": "Monitoramento & Métricas",
@@ -5668,22 +5543,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "netdata-cloud",
-    "nome": "Netdata Cloud Real-time",
-    "categoria": "Monitoramento & Métricas",
-    "descricao": "Monitoramento de infraestrutura em tempo real a cada segundo com zero configuração necessária.",
-    "url": "https://app.netdata.cloud",
-    "icone": "https://www.google.com/s2/favicons?domain=netdata.cloud&sz=128",
-    "tags": [
-      "netdata-cloud",
-      "netdata cloud real-time",
-      "netdata",
-      "tempo real",
-      "servidores",
-      "métricas"
-    ]
-  },
-  {
     "id": "checkmk",
     "nome": "Checkmk IT Monitoring",
     "categoria": "Monitoramento & Métricas",
@@ -5696,23 +5555,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "servidores",
       "redes",
       "snmp"
-    ]
-  },
-  {
-    "id": "prtg-paessler",
-    "nome": "Paessler PRTG Network Monitor",
-    "categoria": "Monitoramento & Métricas",
-    "descricao": "Supervisão total de infraestrutura de TI, tráfego de rede, largura de banda e servidores.",
-    "url": "https://www.paessler.com/prtg",
-    "icone": "https://www.google.com/s2/favicons?domain=paessler.com&sz=128",
-    "tags": [
-      "prtg-paessler",
-      "paessler prtg network monitor",
-      "prtg",
-      "paessler",
-      "redes",
-      "snmp",
-      "tráfego"
     ]
   },
   {
@@ -5730,22 +5572,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "servidores",
       "snmp",
       "agente"
-    ]
-  },
-  {
-    "id": "grafana-cloud",
-    "nome": "Grafana Cloud Dashboards",
-    "categoria": "Monitoramento & Métricas",
-    "descricao": "Criação de cockpits visuais espetaculares conectando dezenas de fontes de dados e telemetrias.",
-    "url": "https://grafana.com",
-    "icone": "https://www.google.com/s2/favicons?domain=grafana.com&sz=128",
-    "tags": [
-      "grafana-cloud",
-      "grafana cloud dashboards",
-      "grafana",
-      "dashboards",
-      "telemetria",
-      "kpis"
     ]
   },
   {
@@ -5907,23 +5733,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "rdp",
       "vnc",
       "remoto"
-    ]
-  },
-  {
-    "id": "guacamole-apache",
-    "nome": "Apache Guacamole Gateway",
-    "categoria": "Acesso Remoto & Suporte",
-    "descricao": "Gateway de acesso remoto sem cliente que permite controlar desktops via RDP, VNC e SSH no navegador.",
-    "url": "https://guacamole.apache.org",
-    "icone": "https://www.google.com/s2/favicons?domain=apache.org&sz=128",
-    "tags": [
-      "guacamole-apache",
-      "apache guacamole gateway",
-      "guacamole",
-      "rdp",
-      "ssh",
-      "vnc",
-      "navegador"
     ]
   },
   {
@@ -6098,22 +5907,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "pfsense-netgate",
-    "nome": "pfSense by Netgate",
-    "categoria": "Redes, VPN & Firewall",
-    "descricao": "O sistema operacional de firewall e roteamento open-source mais confiável do mundo corporativo.",
-    "url": "https://www.pfsense.org",
-    "icone": "https://www.google.com/s2/favicons?domain=pfsense.org&sz=128",
-    "tags": [
-      "pfsense-netgate",
-      "pfsense by netgate",
-      "pfsense",
-      "firewall",
-      "roteador",
-      "vpn"
-    ]
-  },
-  {
     "id": "opnsense",
     "nome": "OPNsense Firewall",
     "categoria": "Redes, VPN & Firewall",
@@ -6157,40 +5950,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "sonicwall",
       "firewall",
       "segurança"
-    ]
-  },
-  {
-    "id": "ubiquiti-unifi",
-    "nome": "Ubiquiti UniFi Site Manager",
-    "categoria": "Redes, VPN & Firewall",
-    "descricao": "Gerenciamento centralizado de roteadores Dream Machine, switches e access points UniFi.",
-    "url": "https://unifi.ui.com",
-    "icone": "https://www.google.com/s2/favicons?domain=ui.com&sz=128",
-    "tags": [
-      "ubiquiti-unifi",
-      "ubiquiti unifi site manager",
-      "ubiquiti",
-      "unifi",
-      "wifi",
-      "switches",
-      "roteadores"
-    ]
-  },
-  {
-    "id": "mikrotik-routeros",
-    "nome": "MikroTik RouterOS",
-    "categoria": "Redes, VPN & Firewall",
-    "descricao": "Roteamento avançado, MPLS, VPNs, BGP e controle de banda profissional para ISPs e empresas.",
-    "url": "https://mikrotik.com",
-    "icone": "https://www.google.com/s2/favicons?domain=mikrotik.com&sz=128",
-    "tags": [
-      "mikrotik-routeros",
-      "mikrotik routeros",
-      "mikrotik",
-      "routeros",
-      "bgp",
-      "isp",
-      "redes"
     ]
   },
   {
@@ -6401,22 +6160,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "freshdesk-support",
-    "nome": "Freshdesk by Freshworks",
-    "categoria": "Help Desk & Chamados",
-    "descricao": "Software de atendimento ao cliente intuitivo com automação de tickets e portal de autoatendimento.",
-    "url": "https://freshdesk.com/login",
-    "icone": "https://www.google.com/s2/favicons?domain=freshdesk.com&sz=128",
-    "tags": [
-      "freshdesk-support",
-      "freshdesk by freshworks",
-      "freshdesk",
-      "freshworks",
-      "tickets",
-      "helpdesk"
-    ]
-  },
-  {
     "id": "servicenow-itsm",
     "nome": "ServiceNow Enterprise",
     "categoria": "Help Desk & Chamados",
@@ -6430,23 +6173,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "itsm",
       "itil",
       "corporativo"
-    ]
-  },
-  {
-    "id": "glpi-cloud",
-    "nome": "GLPI Network Cloud",
-    "categoria": "Help Desk & Chamados",
-    "descricao": "Gerenciador open-source completo de parque de informática, inventário de ativos e helpdesk.",
-    "url": "https://glpi-project.org",
-    "icone": "https://www.google.com/s2/favicons?domain=glpi-project.org&sz=128",
-    "tags": [
-      "glpi-cloud",
-      "glpi network cloud",
-      "glpi",
-      "inventário",
-      "chamados",
-      "ti",
-      "open-source"
     ]
   },
   {
@@ -6890,23 +6616,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "truenas-scale",
-    "nome": "TrueNAS CORE / SCALE",
-    "categoria": "Backup & Armazenamento",
-    "descricao": "O sistema operacional de armazenamento open-source líder mundial baseado no robusto sistema ZFS.",
-    "url": "https://www.truenas.com",
-    "icone": "https://www.google.com/s2/favicons?domain=truenas.com&sz=128",
-    "tags": [
-      "truenas-scale",
-      "truenas core / scale",
-      "truenas",
-      "zfs",
-      "nas",
-      "storage",
-      "open-source"
-    ]
-  },
-  {
     "id": "nextcloud-hub",
     "nome": "Nextcloud Hub",
     "categoria": "Backup & Armazenamento",
@@ -7067,39 +6776,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "github-hub",
-    "nome": "GitHub Enterprise",
-    "categoria": "DevOps & Contêineres",
-    "descricao": "A maior plataforma de hospedagem de código-fonte, revisão de pull requests e colaboração do mundo.",
-    "url": "https://github.com/login",
-    "icone": "https://www.google.com/s2/favicons?domain=github.com&sz=128",
-    "tags": [
-      "github-hub",
-      "github enterprise",
-      "github",
-      "git",
-      "código",
-      "repositório",
-      "pr"
-    ]
-  },
-  {
-    "id": "gitlab-cloud",
-    "nome": "GitLab DevOps Platform",
-    "categoria": "DevOps & Contêineres",
-    "descricao": "Plataforma completa de DevSecOps em um único aplicativo cobrindo todo o ciclo de vida do software.",
-    "url": "https://gitlab.com/users/sign_in",
-    "icone": "https://www.google.com/s2/favicons?domain=gitlab.com&sz=128",
-    "tags": [
-      "gitlab-cloud",
-      "gitlab devops platform",
-      "gitlab",
-      "git",
-      "ci/cd",
-      "devops"
-    ]
-  },
-  {
     "id": "bitbucket-atlassian",
     "nome": "Bitbucket by Atlassian",
     "categoria": "DevOps & Contêineres",
@@ -7178,22 +6854,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "suse",
       "kubernetes",
       "clusters"
-    ]
-  },
-  {
-    "id": "portainer-io",
-    "nome": "Portainer Container Manager",
-    "categoria": "DevOps & Contêineres",
-    "descricao": "Painel web simplificado para implantar e monitorar contêineres Docker, Docker Swarm e Kubernetes.",
-    "url": "https://www.portainer.io",
-    "icone": "https://www.google.com/s2/favicons?domain=portainer.io&sz=128",
-    "tags": [
-      "portainer-io",
-      "portainer container manager",
-      "portainer",
-      "docker",
-      "containers",
-      "painel"
     ]
   },
   {
@@ -7448,23 +7108,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "feature flags",
       "deploys",
       "testes"
-    ]
-  },
-  {
-    "id": "postman-devops",
-    "nome": "Postman API Platform",
-    "categoria": "DevOps & Contêineres",
-    "descricao": "A plataforma de APIs mais usada do mundo para projetar, testar, documentar e monitorar endpoints.",
-    "url": "https://web.postman.co",
-    "icone": "https://www.google.com/s2/favicons?domain=postman.com&sz=128",
-    "tags": [
-      "postman-devops",
-      "postman api platform",
-      "postman",
-      "api",
-      "rest",
-      "testes",
-      "documentação"
     ]
   },
   {
@@ -7881,22 +7524,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "sql",
       "gui",
       "postgres"
-    ]
-  },
-  {
-    "id": "pgadmin-org",
-    "nome": "pgAdmin for PostgreSQL",
-    "categoria": "Bancos de Dados & Analytics",
-    "descricao": "A ferramenta oficial de administração e desenvolvimento mais popular para o PostgreSQL.",
-    "url": "https://www.pgadmin.org",
-    "icone": "https://www.google.com/s2/favicons?domain=pgadmin.org&sz=128",
-    "tags": [
-      "pgadmin-org",
-      "pgadmin for postgresql",
-      "pgadmin",
-      "postgresql",
-      "postgres",
-      "sql"
     ]
   },
   {
@@ -8487,56 +8114,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "slack-workspace",
-    "nome": "Slack Enterprise Grid",
-    "categoria": "Comunicação & Omnichannel",
-    "descricao": "A plataforma de comunicação e canais corporativos onde equipes se conectam e trabalham juntas.",
-    "url": "https://slack.com/signin",
-    "icone": "https://www.google.com/s2/favicons?domain=slack.com&sz=128",
-    "tags": [
-      "slack-workspace",
-      "slack enterprise grid",
-      "slack",
-      "chat",
-      "canais",
-      "comunicação",
-      "mensagens"
-    ]
-  },
-  {
-    "id": "microsoft-teams-web",
-    "nome": "Microsoft Teams Web",
-    "categoria": "Comunicação & Omnichannel",
-    "descricao": "Reuniões em vídeo, chamadas de voz, chat corporativo e colaboração do ecossistema Microsoft.",
-    "url": "https://teams.microsoft.com",
-    "icone": "https://www.google.com/s2/favicons?domain=microsoft.com&sz=128",
-    "tags": [
-      "microsoft-teams-web",
-      "microsoft teams web",
-      "microsoft",
-      "teams",
-      "reuniões",
-      "vídeo",
-      "chat"
-    ]
-  },
-  {
-    "id": "discord-app",
-    "nome": "Discord Workspace",
-    "categoria": "Comunicação & Omnichannel",
-    "descricao": "Canais de voz, texto e vídeo de altíssima fidelidade para comunidades, desenvolvedores e equipes de produto.",
-    "url": "https://discord.com/app",
-    "icone": "https://www.google.com/s2/favicons?domain=discord.com&sz=128",
-    "tags": [
-      "discord-app",
-      "discord workspace",
-      "discord",
-      "chat",
-      "comunidades",
-      "voz"
-    ]
-  },
-  {
     "id": "signal-messenger",
     "nome": "Signal Private Messenger",
     "categoria": "Comunicação & Omnichannel",
@@ -8810,22 +8387,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "loom-chat",
-    "nome": "Loom Video Communication",
-    "categoria": "Comunicação & Omnichannel",
-    "descricao": "Comunique atualizações de projetos e feedbacks através de mensagens de vídeo rápidas e leves.",
-    "url": "https://www.loom.com",
-    "icone": "https://www.google.com/s2/favicons?domain=loom.com&sz=128",
-    "tags": [
-      "loom-chat",
-      "loom video communication",
-      "loom",
-      "vídeo",
-      "mensagens",
-      "comunicação"
-    ]
-  },
-  {
     "id": "loom-enterprise",
     "nome": "Around Video Collaboration",
     "categoria": "Comunicação & Omnichannel",
@@ -8839,39 +8400,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "vídeo",
       "reuniões",
       "colaboração"
-    ]
-  },
-  {
-    "id": "cpanel-whm",
-    "nome": "cPanel & WHM Control",
-    "categoria": "Servidores & Web",
-    "descricao": "O painel líder do setor para gerenciamento de servidores web, contas de e-mail e hospedagem de sites.",
-    "url": "https://cpanel.net",
-    "icone": "https://www.google.com/s2/favicons?domain=cpanel.net&sz=128",
-    "tags": [
-      "cpanel-whm",
-      "cpanel & whm control",
-      "cpanel",
-      "whm",
-      "hospedagem",
-      "servidores",
-      "dns"
-    ]
-  },
-  {
-    "id": "plesk-control",
-    "nome": "Plesk WebHost Edition",
-    "categoria": "Servidores & Web",
-    "descricao": "Painel profissional para administração de servidores web Windows e Linux, WordPress e Docker.",
-    "url": "https://www.plesk.com",
-    "icone": "https://www.google.com/s2/favicons?domain=plesk.com&sz=128",
-    "tags": [
-      "plesk-control",
-      "plesk webhost edition",
-      "plesk",
-      "servidores",
-      "hospedagem",
-      "wordpress"
     ]
   },
   {
@@ -8918,22 +8446,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "linux",
       "administração",
       "servidores"
-    ]
-  },
-  {
-    "id": "vmware-vsphere",
-    "nome": "VMware vSphere Client",
-    "categoria": "Servidores & Web",
-    "descricao": "A plataforma de virtualização de infraestrutura de TI mais utilizada por datacenters corporativos.",
-    "url": "https://www.vmware.com",
-    "icone": "https://www.google.com/s2/favicons?domain=vmware.com&sz=128",
-    "tags": [
-      "vmware-vsphere",
-      "vmware vsphere client",
-      "vmware",
-      "vsphere",
-      "esxi",
-      "virtualização"
     ]
   },
   {
@@ -11373,22 +10885,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "phpmyadmin-org",
-    "nome": "phpMyAdmin Web Interface",
-    "categoria": "Bancos de Dados & Analytics",
-    "descricao": "A clássica e mais utilizada ferramenta web do mundo para administração de bancos de dados MySQL e MariaDB.",
-    "url": "https://www.phpmyadmin.net",
-    "icone": "https://www.google.com/s2/favicons?domain=phpmyadmin.net&sz=128",
-    "tags": [
-      "phpmyadmin-org",
-      "phpmyadmin web interface",
-      "phpmyadmin",
-      "mysql",
-      "mariadb",
-      "web"
-    ]
-  },
-  {
     "id": "redis-insight",
     "nome": "RedisInsight Desktop",
     "categoria": "Bancos de Dados & Analytics",
@@ -12389,22 +11885,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "cloudtalk",
       "call center",
       "voip",
-      "vendas"
-    ]
-  },
-  {
-    "id": "aircall-dashboard",
-    "nome": "Aircall Phone System",
-    "categoria": "Comunicação & Omnichannel",
-    "descricao": "Telefonia em nuvem simples e colaborativa desenhada para equipes de vendas e suporte.",
-    "url": "https://dashboard.aircall.io",
-    "icone": "https://www.google.com/s2/favicons?domain=aircall.io&sz=128",
-    "tags": [
-      "aircall-dashboard",
-      "aircall phone system",
-      "aircall",
-      "voip",
-      "suporte",
       "vendas"
     ]
   },
@@ -13457,22 +12937,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "copilot-workspace",
-    "nome": "GitHub Copilot Workspace",
-    "categoria": "Inteligência Artificial & LLMs",
-    "descricao": "Ambiente de desenvolvimento assistido por IA que transforma issues do GitHub em código funcional.",
-    "url": "https://github.com/features/copilot",
-    "icone": "https://www.google.com/s2/favicons?domain=github.com&sz=128",
-    "tags": [
-      "copilot-workspace",
-      "github copilot workspace",
-      "github",
-      "copilot workspace",
-      "ia",
-      "issues"
-    ]
-  },
-  {
     "id": "poe-creator",
     "nome": "Poe Bot Creator",
     "categoria": "Inteligência Artificial & LLMs",
@@ -13486,22 +12950,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "bots",
       "criação",
       "monetização"
-    ]
-  },
-  {
-    "id": "flowise-cloud",
-    "nome": "Flowise Cloud Managed",
-    "categoria": "Inteligência Artificial & LLMs",
-    "descricao": "Versão totalmente gerenciada na nuvem do Flowise para orquestrar agentes e pipelines RAG.",
-    "url": "https://flowiseai.com",
-    "icone": "https://www.google.com/s2/favicons?domain=flowiseai.com&sz=128",
-    "tags": [
-      "flowise-cloud",
-      "flowise cloud managed",
-      "flowise",
-      "cloud",
-      "agentes",
-      "ia"
     ]
   },
   {
@@ -14448,22 +13896,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "cloudflare-dns-portal",
-    "nome": "Cloudflare DNS Management",
-    "categoria": "Nuvem & Infraestrutura",
-    "descricao": "O serviço de DNS autoritativo mais rápido do mundo com proteção DDoS ilimitada incluída.",
-    "url": "https://dash.cloudflare.com",
-    "icone": "https://www.google.com/s2/favicons?domain=cloudflare.com&sz=128",
-    "tags": [
-      "cloudflare-dns-portal",
-      "cloudflare dns management",
-      "cloudflare",
-      "dns",
-      "ddos",
-      "segurança"
-    ]
-  },
-  {
     "id": "route53-aws",
     "nome": "Amazon Route 53 DNS",
     "categoria": "Nuvem & Infraestrutura",
@@ -14684,22 +14116,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "neon-database",
-    "nome": "Neon Serverless Postgres Console",
-    "categoria": "Bancos de Dados & Analytics",
-    "descricao": "PostgreSQL moderno na nuvem que escala a zero quando ocioso e permite ramificação instantânea.",
-    "url": "https://console.neon.tech",
-    "icone": "https://www.google.com/s2/favicons?domain=neon.tech&sz=128",
-    "tags": [
-      "neon-database",
-      "neon serverless postgres console",
-      "neon",
-      "postgres",
-      "serverless",
-      "branching"
-    ]
-  },
-  {
     "id": "turso-database",
     "nome": "Turso libSQL Cloud",
     "categoria": "Bancos de Dados & Analytics",
@@ -14713,22 +14129,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "sqlite",
       "libsql",
       "edge"
-    ]
-  },
-  {
-    "id": "planetscale-db",
-    "nome": "PlanetScale Database Console",
-    "categoria": "Bancos de Dados & Analytics",
-    "descricao": "Banco de dados MySQL de hiperescala construído sobre Vitess usado pelas maiores empresas do mundo.",
-    "url": "https://app.planetscale.com",
-    "icone": "https://www.google.com/s2/favicons?domain=planetscale.com&sz=128",
-    "tags": [
-      "planetscale-db",
-      "planetscale database console",
-      "planetscale",
-      "vitess",
-      "mysql",
-      "escala"
     ]
   },
   {
@@ -15145,22 +14545,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "calendly-routing",
-    "nome": "Calendly Routing Forms",
-    "categoria": "Help Desk & Chamados",
-    "descricao": "Qualifique e encaminhe visitantes diretamente para a pessoa ou equipe certa da sua empresa.",
-    "url": "https://calendly.com",
-    "icone": "https://www.google.com/s2/favicons?domain=calendly.com&sz=128",
-    "tags": [
-      "calendly-routing",
-      "calendly routing forms",
-      "calendly",
-      "roteamento",
-      "reuniões",
-      "vendas"
-    ]
-  },
-  {
     "id": "ticket-log",
     "nome": "Ticket Log Gestão de Frotas",
     "categoria": "Administração & Finanças",
@@ -15321,22 +14705,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "ghost-admin",
-    "nome": "Ghost Publishing Dashboard",
-    "categoria": "Servidores & Web",
-    "descricao": "Painel de controle para gerenciar publicações de newsletters, assinantes pagos e membros do site.",
-    "url": "https://ghost.org",
-    "icone": "https://www.google.com/s2/favicons?domain=ghost.org&sz=128",
-    "tags": [
-      "ghost-admin",
-      "ghost publishing dashboard",
-      "ghost",
-      "publicação",
-      "newsletter",
-      "cms"
-    ]
-  },
-  {
     "id": "payload-cms",
     "nome": "Payload Headless CMS",
     "categoria": "Servidores & Web",
@@ -15433,22 +14801,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
     ]
   },
   {
-    "id": "carrd-dashboard",
-    "nome": "Carrd.co Site Dashboard",
-    "categoria": "Servidores & Web",
-    "descricao": "Gerencie seus domínios personalizados, formulários de captura e sites responsivos de página única.",
-    "url": "https://carrd.co",
-    "icone": "https://www.google.com/s2/favicons?domain=carrd.co&sz=128",
-    "tags": [
-      "carrd-dashboard",
-      "carrd.co site dashboard",
-      "carrd",
-      "one page",
-      "sites",
-      "domínios"
-    ]
-  },
-  {
     "id": "typedream",
     "nome": "Typedream Site Builder",
     "categoria": "Servidores & Web",
@@ -15477,22 +14829,6 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "sites",
       "ia",
       "cms"
-    ]
-  },
-  {
-    "id": "framer-dashboard",
-    "nome": "Framer Projects Dashboard",
-    "categoria": "Servidores & Web",
-    "descricao": "Publique páginas web com velocidade extrema globalmente na infraestrutura edge da Amazon.",
-    "url": "https://framer.com",
-    "icone": "https://www.google.com/s2/favicons?domain=framer.com&sz=128",
-    "tags": [
-      "framer-dashboard",
-      "framer projects dashboard",
-      "framer",
-      "edge",
-      "sites",
-      "design"
     ]
   },
   {
@@ -16427,6 +15763,602 @@ export const PRESET_TOOLS_CATALOG: PresetTool[] = [
       "ping",
       "latência",
       "global"
+    ]
+  },
+  {
+    "id": "db-diagnosticos",
+    "nome": "DB Diagnósticos (Apoio)",
+    "categoria": "Laboratórios & Diagnósticos",
+    "descricao": "Portal de apoio laboratorial Diagnósticos do Brasil para envio de amostras, laudos e resultados.",
+    "url": "https://out-prd.diagnosticosdobrasil.com.br/Portal/Login",
+    "icone": "https://www.google.com/s2/favicons?domain=diagnosticosdobrasil.com.br&sz=128",
+    "tags": [
+      "db",
+      "diagnosticos",
+      "laboratorio",
+      "apoio",
+      "exames",
+      "laudos",
+      "saude"
+    ]
+  },
+  {
+    "id": "alvaro-apoio",
+    "nome": "Alvaro Apoio",
+    "categoria": "Laboratórios & Diagnósticos",
+    "descricao": "Portal do Laboratório Alvaro Apoio para gestão de exames, resultados e logística laboratorial.",
+    "url": "https://alvaroapoio.com.br/",
+    "icone": "https://www.google.com/s2/favicons?domain=alvaroapoio.com.br&sz=128",
+    "tags": [
+      "alvaro",
+      "apoio",
+      "laboratorio",
+      "exames",
+      "saude",
+      "diagnostico"
+    ]
+  },
+  {
+    "id": "hermes-pardini",
+    "nome": "Hermes Pardini (Lab-to-Lab)",
+    "categoria": "Laboratórios & Diagnósticos",
+    "descricao": "Portal de apoio laboratorial e medicina diagnóstica Hermes Pardini.",
+    "url": "https://www.hermespardini.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=hermespardini.com.br&sz=128",
+    "tags": [
+      "pardini",
+      "hermes",
+      "laboratorio",
+      "apoio",
+      "exames"
+    ]
+  },
+  {
+    "id": "fleury-medicina",
+    "nome": "Grupo Fleury (Médicos & Parceiros)",
+    "categoria": "Laboratórios & Diagnósticos",
+    "descricao": "Portal de resultados e medicina diagnóstica do Grupo Fleury.",
+    "url": "https://www.fleury.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=fleury.com.br&sz=128",
+    "tags": [
+      "fleury",
+      "laboratorio",
+      "exames",
+      "saude",
+      "laudos"
+    ]
+  },
+  {
+    "id": "dasa-empresas",
+    "nome": "Dasa Diagnósticos",
+    "categoria": "Laboratórios & Diagnósticos",
+    "descricao": "Rede integrada de saúde e medicina diagnóstica (Delboni, Lavoisier, Alta).",
+    "url": "https://dasa.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=dasa.com.br&sz=128",
+    "tags": [
+      "dasa",
+      "laboratorio",
+      "exames",
+      "saude"
+    ]
+  },
+  {
+    "id": "sabin-diagnostico",
+    "nome": "Sabin Diagnóstico e Saúde",
+    "categoria": "Laboratórios & Diagnósticos",
+    "descricao": "Portal de resultados de exames e serviços laboratoriais Sabin.",
+    "url": "https://www.sabin.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=sabin.com.br&sz=128",
+    "tags": [
+      "sabin",
+      "laboratorio",
+      "exames",
+      "saude"
+    ]
+  },
+  {
+    "id": "shift-lis",
+    "nome": "Shift LIS (Gestão Laboratorial)",
+    "categoria": "Laboratórios & Diagnósticos",
+    "descricao": "Sistema LIS completo para gestão de laboratórios de análises clínicas e medicina diagnóstica.",
+    "url": "https://www.shift.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=shift.com.br&sz=128",
+    "tags": [
+      "shift",
+      "lis",
+      "laboratorio",
+      "software",
+      "saude"
+    ]
+  },
+  {
+    "id": "matrix-sistemas",
+    "nome": "Matrix Sistemas (Diagnóstico)",
+    "categoria": "Laboratórios & Diagnósticos",
+    "descricao": "Software de gestão laboratorial MatrixDiagnosis e integração com equipamentos.",
+    "url": "https://www.matrixsistemas.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=matrixsistemas.com.br&sz=128",
+    "tags": [
+      "matrix",
+      "lis",
+      "laboratorio",
+      "automacao"
+    ]
+  },
+  {
+    "id": "pncq-qualidade",
+    "nome": "PNCQ (Controle de Qualidade)",
+    "categoria": "Laboratórios & Diagnósticos",
+    "descricao": "Programa Nacional de Controle de Qualidade para laboratórios clínicos.",
+    "url": "https://pncq.org.br",
+    "icone": "https://www.google.com/s2/favicons?domain=pncq.org.br&sz=128",
+    "tags": [
+      "pncq",
+      "qualidade",
+      "laboratorio",
+      "sbac"
+    ]
+  },
+  {
+    "id": "controllab",
+    "nome": "Controllab",
+    "categoria": "Laboratórios & Diagnósticos",
+    "descricao": "Controle de qualidade laboratorial e ensaios de proficiência.",
+    "url": "https://controllab.com",
+    "icone": "https://www.google.com/s2/favicons?domain=controllab.com&sz=128",
+    "tags": [
+      "controllab",
+      "qualidade",
+      "laboratorio"
+    ]
+  },
+  {
+    "id": "iclinic-afya",
+    "nome": "iClinic (Prontuário & Gestão)",
+    "categoria": "Saúde, Clínicas & Odonto",
+    "descricao": "Software médico em nuvem com agenda, prontuário eletrônico, telemedicina e faturamento TISS.",
+    "url": "https://app.iclinic.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=iclinic.com.br&sz=128",
+    "tags": [
+      "iclinic",
+      "clinica",
+      "medico",
+      "prontuario",
+      "saude",
+      "tiss"
+    ]
+  },
+  {
+    "id": "feegow-clinic",
+    "nome": "Feegow Clinic",
+    "categoria": "Saúde, Clínicas & Odonto",
+    "descricao": "Plataforma completa para clínicas médicas com agendamento online, prontuário e repasse médico.",
+    "url": "https://app.feegow.com",
+    "icone": "https://www.google.com/s2/favicons?domain=feegow.com&sz=128",
+    "tags": [
+      "feegow",
+      "clinica",
+      "medico",
+      "prontuario",
+      "saude"
+    ]
+  },
+  {
+    "id": "doctoralia-pro",
+    "nome": "Doctoralia Pro",
+    "categoria": "Saúde, Clínicas & Odonto",
+    "descricao": "Agenda médica online, confirmação de consultas via WhatsApp e visibilidade para especialistas.",
+    "url": "https://pro.doctoralia.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=doctoralia.com.br&sz=128",
+    "tags": [
+      "doctoralia",
+      "agenda",
+      "medico",
+      "clinica",
+      "dentista"
+    ]
+  },
+  {
+    "id": "amplimed",
+    "nome": "Amplimed",
+    "categoria": "Saúde, Clínicas & Odonto",
+    "descricao": "Sistema para clínicas e consultórios com prontuário eletrônico, teleconsulta e faturamento TISS.",
+    "url": "https://app.amplimed.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=amplimed.com.br&sz=128",
+    "tags": [
+      "amplimed",
+      "clinica",
+      "medico",
+      "prontuario",
+      "saude"
+    ]
+  },
+  {
+    "id": "shosp-clinicas",
+    "nome": "Shosp Gestão de Clínicas",
+    "categoria": "Saúde, Clínicas & Odonto",
+    "descricao": "Gestão completa para clínicas médicas, policlínicas e faturamento de convênios.",
+    "url": "https://app.shosp.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=shosp.com.br&sz=128",
+    "tags": [
+      "shosp",
+      "clinica",
+      "convenio",
+      "tiss",
+      "saude"
+    ]
+  },
+  {
+    "id": "ninsaude-apolo",
+    "nome": "Ninsaúde Apolo",
+    "categoria": "Saúde, Clínicas & Odonto",
+    "descricao": "Software médico para gestão de clínicas com PEP, assinatura digital e financeiro.",
+    "url": "https://apolo.app",
+    "icone": "https://www.google.com/s2/favicons?domain=ninsaude.com&sz=128",
+    "tags": [
+      "ninsaude",
+      "apolo",
+      "clinica",
+      "prontuario",
+      "saude"
+    ]
+  },
+  {
+    "id": "memed-receituario",
+    "nome": "Memed (Receituário Digital)",
+    "categoria": "Saúde, Clínicas & Odonto",
+    "descricao": "Plataforma de prescrição médica digital com assinatura ICP-Brasil e envio por SMS/WhatsApp.",
+    "url": "https://memed.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=memed.com.br&sz=128",
+    "tags": [
+      "memed",
+      "receita",
+      "prescricao",
+      "medico",
+      "saude"
+    ]
+  },
+  {
+    "id": "simples-dental",
+    "nome": "Simples Dental",
+    "categoria": "Saúde, Clínicas & Odonto",
+    "descricao": "Software odontológico líder para dentistas: odontograma, agenda, financeiro e WhatsApp.",
+    "url": "https://app.simplesdental.com",
+    "icone": "https://www.google.com/s2/favicons?domain=simplesdental.com&sz=128",
+    "tags": [
+      "simples dental",
+      "dentista",
+      "odonto",
+      "odontologia",
+      "clinica"
+    ]
+  },
+  {
+    "id": "clinicorp-odonto",
+    "nome": "Clinicorp Solutions",
+    "categoria": "Saúde, Clínicas & Odonto",
+    "descricao": "Gestão completa para clínicas odontológicas e estéticas com CRM, estoque e odontograma.",
+    "url": "https://app.clinicorp.com",
+    "icone": "https://www.google.com/s2/favicons?domain=clinicorp.com&sz=128",
+    "tags": [
+      "clinicorp",
+      "dentista",
+      "odonto",
+      "odontologia",
+      "estetica"
+    ]
+  },
+  {
+    "id": "codental",
+    "nome": "Codental",
+    "categoria": "Saúde, Clínicas & Odonto",
+    "descricao": "Sistema simples e intuitivo para consultórios odontológicos, agenda e orçamentos.",
+    "url": "https://app.codental.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=codental.com.br&sz=128",
+    "tags": [
+      "codental",
+      "dentista",
+      "odonto",
+      "odontologia"
+    ]
+  },
+  {
+    "id": "dental-office",
+    "nome": "Dental Office",
+    "categoria": "Saúde, Clínicas & Odonto",
+    "descricao": "Software em nuvem para clínicas odontológicas com prontuário, estoque e boletos.",
+    "url": "https://app.dentaloffice.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=dentaloffice.com.br&sz=128",
+    "tags": [
+      "dental office",
+      "dentista",
+      "odonto",
+      "odontologia"
+    ]
+  },
+  {
+    "id": "prontuario-verde",
+    "nome": "Prontuário Verde",
+    "categoria": "Saúde, Clínicas & Odonto",
+    "descricao": "Sistema odontológico online focado em organização de clínicas, anamnese e imagens.",
+    "url": "https://app.prontuarioverde.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=prontuarioverde.com.br&sz=128",
+    "tags": [
+      "prontuario verde",
+      "dentista",
+      "odonto",
+      "odontologia"
+    ]
+  },
+  {
+    "id": "conexa-saude",
+    "nome": "Conexa Saúde (Telemedicina)",
+    "categoria": "Saúde, Clínicas & Odonto",
+    "descricao": "Plataforma corporativa de telemedicina e saúde digital.",
+    "url": "https://www.conexasaude.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=conexasaude.com.br&sz=128",
+    "tags": [
+      "conexa",
+      "telemedicina",
+      "saude",
+      "medico"
+    ]
+  },
+  {
+    "id": "dominio-sistemas",
+    "nome": "Domínio Sistemas (Thomson Reuters)",
+    "categoria": "Contabilidade & Fiscal",
+    "descricao": "Suíte contábil, fiscal, folha de pagamento e portal Onvio para escritórios de contabilidade.",
+    "url": "https://www.dominiosistemas.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=dominiosistemas.com.br&sz=128",
+    "tags": [
+      "dominio",
+      "thomson reuters",
+      "contabilidade",
+      "fiscal",
+      "folha"
+    ]
+  },
+  {
+    "id": "onvio-portal",
+    "nome": "Onvio (Portal Contábil)",
+    "categoria": "Contabilidade & Fiscal",
+    "descricao": "Portal em nuvem da Thomson Reuters para atendimento e troca de documentos com clientes contábeis.",
+    "url": "https://onvio.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=onvio.com.br&sz=128",
+    "tags": [
+      "onvio",
+      "contabilidade",
+      "thomson",
+      "documentos",
+      "fiscal"
+    ]
+  },
+  {
+    "id": "alterdata-contabil",
+    "nome": "Alterdata Pack (Contábil)",
+    "categoria": "Contabilidade & Fiscal",
+    "descricao": "Sistemas para escritórios contábeis: escrita fiscal, departamento pessoal e contabilidade.",
+    "url": "https://www.alterdata.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=alterdata.com.br&sz=128",
+    "tags": [
+      "alterdata",
+      "contabilidade",
+      "fiscal",
+      "dp"
+    ]
+  },
+  {
+    "id": "questor-sistemas",
+    "nome": "Questor Sistemas Contábeis",
+    "categoria": "Contabilidade & Fiscal",
+    "descricao": "Plataforma contábil em nuvem com automação fiscal, folha e integração bancária.",
+    "url": "https://www.questor.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=questor.com.br&sz=128",
+    "tags": [
+      "questor",
+      "contabilidade",
+      "fiscal",
+      "folha"
+    ]
+  },
+  {
+    "id": "sci-sistemas",
+    "nome": "SCI Sistemas Contábeis",
+    "categoria": "Contabilidade & Fiscal",
+    "descricao": "Tecnologia contábil para escritórios de contabilidade com linha Única e Visual.",
+    "url": "https://www.sci.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=sci.com.br&sz=128",
+    "tags": [
+      "sci",
+      "contabilidade",
+      "fiscal",
+      "contabil"
+    ]
+  },
+  {
+    "id": "fortes-tecnologia",
+    "nome": "Fortes Tecnologia (AC)",
+    "categoria": "Contabilidade & Fiscal",
+    "descricao": "Software contábil, fiscal e de pessoal Fortes AC para empresas e escritórios.",
+    "url": "https://fortestecnologia.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=fortestecnologia.com.br&sz=128",
+    "tags": [
+      "fortes",
+      "contabilidade",
+      "fiscal",
+      "pessoal"
+    ]
+  },
+  {
+    "id": "simples-nacional",
+    "nome": "Portal Simples Nacional",
+    "categoria": "Contabilidade & Fiscal",
+    "descricao": "Geração de DAS, PGDAS-D, parcelamentos e consultas do Simples Nacional e MEI.",
+    "url": "https://www8.receita.fazenda.gov.br/SimplesNacional",
+    "icone": "https://www.google.com/s2/favicons?domain=gov.br&sz=128",
+    "tags": [
+      "simples nacional",
+      "das",
+      "mei",
+      "contabilidade",
+      "impostos"
+    ]
+  },
+  {
+    "id": "sieg-xml",
+    "nome": "SIEG (Gestão de XMLs)",
+    "categoria": "Contabilidade & Fiscal",
+    "descricao": "Captura automática de NF-e, NFC-e, CT-e e NFS-e direto da SEFAZ para contadores.",
+    "url": "https://app.sieg.com",
+    "icone": "https://www.google.com/s2/favicons?domain=sieg.com&sz=128",
+    "tags": [
+      "sieg",
+      "xml",
+      "nfe",
+      "sefaz",
+      "contabilidade"
+    ]
+  },
+  {
+    "id": "gclick-contabil",
+    "nome": "G-Click (Gestão Contábil)",
+    "categoria": "Contabilidade & Fiscal",
+    "descricao": "Gestão de processos, tarefas e obrigações acessórias para escritórios contábeis.",
+    "url": "https://app.gclick.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=gclick.com.br&sz=128",
+    "tags": [
+      "gclick",
+      "contabilidade",
+      "processos",
+      "obrigacoes"
+    ]
+  },
+  {
+    "id": "acessorias-contabil",
+    "nome": "Acessórias (Automação Contábil)",
+    "categoria": "Contabilidade & Fiscal",
+    "descricao": "Plataforma de automação de entregas, robôs e atendimento para contabilidades.",
+    "url": "https://app.acessorias.com",
+    "icone": "https://www.google.com/s2/favicons?domain=acessorias.com&sz=128",
+    "tags": [
+      "acessorias",
+      "contabilidade",
+      "automacao",
+      "whatsapp"
+    ]
+  },
+  {
+    "id": "nibo-contabil",
+    "nome": "Nibo",
+    "categoria": "Contabilidade & Fiscal",
+    "descricao": "Plataforma financeira e contábil com conciliação bancária e portal do cliente.",
+    "url": "https://empresa.nibo.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=nibo.com.br&sz=128",
+    "tags": [
+      "nibo",
+      "contabilidade",
+      "financeiro",
+      "boletos"
+    ]
+  },
+  {
+    "id": "gupy-recrutamento",
+    "nome": "Gupy (Recrutamento & Seleção)",
+    "categoria": "RH & Departamento Pessoal",
+    "descricao": "Plataforma de recrutamento, triagem de currículos com IA e admissão.",
+    "url": "https://portal.gupy.io",
+    "icone": "https://www.google.com/s2/favicons?domain=gupy.io&sz=128",
+    "tags": [
+      "gupy",
+      "rh",
+      "vagas",
+      "recrutamento"
+    ]
+  },
+  {
+    "id": "tiny-erp",
+    "nome": "Tiny ERP (Olist)",
+    "categoria": "E-commerce & Logística",
+    "descricao": "ERP focado em e-commerce, emissão de NF-e, integração com marketplaces e expedição.",
+    "url": "https://erp.tiny.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=tiny.com.br&sz=128",
+    "tags": [
+      "tiny",
+      "olist",
+      "erp",
+      "ecommerce",
+      "nfe"
+    ]
+  },
+  {
+    "id": "melhor-envio",
+    "nome": "Melhor Envio",
+    "categoria": "E-commerce & Logística",
+    "descricao": "Cotação e geração de etiquetas de frete com Correios e transportadoras.",
+    "url": "https://melhorenvio.com.br/painel",
+    "icone": "https://www.google.com/s2/favicons?domain=melhorenvio.com.br&sz=128",
+    "tags": [
+      "melhor envio",
+      "frete",
+      "logistica",
+      "correios"
+    ]
+  },
+  {
+    "id": "mercado-livre-seller",
+    "nome": "Mercado Livre (Central de Vendedores)",
+    "categoria": "E-commerce & Logística",
+    "descricao": "Painel de vendas, anúncios, perguntas e envios Full do Mercado Livre.",
+    "url": "https://www.mercadolivre.com.br/vendas/omni/lista",
+    "icone": "https://www.google.com/s2/favicons?domain=mercadolivre.com.br&sz=128",
+    "tags": [
+      "mercado livre",
+      "marketplace",
+      "vendas",
+      "ecommerce"
+    ]
+  },
+  {
+    "id": "shopee-seller",
+    "nome": "Shopee Seller Center",
+    "categoria": "E-commerce & Logística",
+    "descricao": "Central de vendedores da Shopee para pedidos, estoque e campanhas.",
+    "url": "https://seller.shopee.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=shopee.com.br&sz=128",
+    "tags": [
+      "shopee",
+      "marketplace",
+      "vendas",
+      "ecommerce"
+    ]
+  },
+  {
+    "id": "superlogica-imob",
+    "nome": "Superlógica Imobiliárias & Condomínios",
+    "categoria": "Imobiliário & Educação",
+    "descricao": "Gestão financeira, boletos, repasse de aluguéis e administração de condomínios.",
+    "url": "https://app.superlogica.com",
+    "icone": "https://www.google.com/s2/favicons?domain=superlogica.com&sz=128",
+    "tags": [
+      "superlogica",
+      "imobiliaria",
+      "condominio",
+      "aluguel"
+    ]
+  },
+  {
+    "id": "kenlo-imob",
+    "nome": "Kenlo Imob (CRM Imobiliário)",
+    "categoria": "Imobiliário & Educação",
+    "descricao": "CRM e gestão de imóveis, leads e site para imobiliárias e corretores.",
+    "url": "https://app.kenlo.com.br",
+    "icone": "https://www.google.com/s2/favicons?domain=kenlo.com.br&sz=128",
+    "tags": [
+      "kenlo",
+      "ingaia",
+      "imobiliaria",
+      "crm"
     ]
   }
 ];

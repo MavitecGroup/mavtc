@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import { Lock, Mail, User as UserIcon, Building2, Loader2, ArrowRight, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../store/AuthContext';
 import { toast } from 'sonner';
@@ -190,10 +190,34 @@ export function Login({ initialMode = 'login' }: { initialMode?: 'login' | 'regi
           </button>
         </div>
 
-        <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800 text-center">
-          <p className="text-[11px] text-slate-400 dark:text-slate-500">
-            MAVTC B2B Enterprise Portal &copy; 2026 Mavitec Group
-          </p>
+        <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800 text-center space-y-2">
+          <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+            <img src="/assets/mavitec-favicon.png" alt="Mavitec" className="w-3.5 h-3.5 object-contain" />
+            <span>&copy; 2026</span>
+            <a
+              href="https://mavi.tec.br"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold hover:text-sky-600 dark:hover:text-sky-400 hover:underline transition-colors"
+            >
+              Mavitec &bull; mavi.tec.br
+            </a>
+          </div>
+          <div className="flex items-center justify-center gap-2 text-[11px] text-slate-400 dark:text-slate-500">
+            <a
+              href="mailto:contato@mavi.tec.br"
+              className="hover:text-sky-600 dark:hover:text-sky-400 hover:underline transition-colors"
+            >
+              contato@mavi.tec.br
+            </a>
+            <span>&bull;</span>
+            <Link
+              to="/privacidade"
+              className="hover:text-sky-600 dark:hover:text-sky-400 hover:underline transition-colors"
+            >
+              Política de Privacidade
+            </Link>
+          </div>
         </div>
       </div>
     </div>

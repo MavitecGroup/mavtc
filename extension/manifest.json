@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "MAVTC Auto-Login & Cofre",
+  "version": "1.0.0",
+  "author": "Mavitec (contato@mavi.tec.br)",
+  "description": "Abra seus aplicativos do portal MAVTC com 1 clique e faça login automático usando suas credenciais criptografadas.",
+  "homepage_url": "https://mavi.tec.br",
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "permissions": [
+    "storage",
+    "tabs",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "MAVTC Auto-Login",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://mavtc.com/*",
+        "https://*.mavtc.com/*"
+      ],
+      "js": ["mavtc-bridge.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

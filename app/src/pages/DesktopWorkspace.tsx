@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -54,12 +54,21 @@ import {
   Upload,
   HelpCircle,
   RefreshCw,
+  Eye,
+  KeyRound,
 } from "lucide-react";
 import { useAuth } from "@/store/AuthContext";
 import { desktopService, type DesktopShortcut } from "@/services/desktopService";
 import { ChromeImportModal } from "@/components/ChromeImportModal";
 import { WorkspaceTour } from "@/components/WorkspaceTour";
 import { WorkspaceSettingsModal } from "@/components/WorkspaceSettingsModal";
+import { ShortcutCredentialModal } from "@/components/ShortcutCredentialModal";
+import { AdaptiveLogo } from "@/components/shared/AdaptiveLogo";
+import {
+  listenExtensionPresence,
+  openShortcutWithExtension,
+  openTabGroupWithExtension,
+} from "@/utils/extensionBridge";
 import type {
   WorkspaceAppearanceSettings,
   SectorAccessMap,
@@ -321,6 +330,25 @@ export function DesktopWorkspace() {
     y: number;
     shortcut: DesktopShortcut;
   } | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
+
+  // Modal do Cofre de Senhas (Ver / Editar Credencial Criptografada)
+  const [credentialModal, setCredentialModal] = useState<{
+    shortcut: DesktopShortcut;
+    mode: "view" | "edit";
+  } | null>(null);
+
+  // Detecção da Extensão MAVTC Auto-Login
+  const [extensionState, setExtensionState] = useState<{
+    installed: boolean;
+    authenticated: boolean;
+  }>({ installed: false, authenticated: false });
+
+  useEffect(() => {
+    return listenExtensionPresence((installed, authenticated = false) => {
+      setExtensionState({ installed, authenticated });
+    });
+  }, []);
 
   // Seleção por arrastar (Marquee) e exclusão em lote
   const [selectedShortcutIds, setSelectedShortcutIds] = useState<Set<number>>(new Set());
@@ -332,7 +360,21 @@ export function DesktopWorkspace() {
   } | null>(null);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
 
-  // Menu de contexto e modal de exclusão para Categoria / Subcategoria / Setor
+  // Arrastar e soltar (Drag & Drop) atalhos ou subcategorias para Setor / Categoria / Subcategoria
+  const [draggedShortcuts, setDraggedShortcuts] = useState<DesktopShortcut[]>([]);
+  const [draggedSubcategory, setDraggedSubcategory] = useState<{
+    name: string;
+    sourceGrupo: string;
+    isPrincipal: boolean;
+  } | null>(null);
+  const [dragOverTarget, setDragOverTarget] = useState<{
+    field: "grupo" | "categoria";
+    name: string;
+    isPrincipal: boolean;
+  } | null>(null);
+  const justDraggedRef = useRef(false);
+
+  // Menu de contexto e modais de renomear / excluir para Categoria / Subcategoria / Setor
   const [categoryContextMenu, setCategoryContextMenu] = useState<{
     x: number;
     y: number;
@@ -340,6 +382,14 @@ export function DesktopWorkspace() {
     name: string;
     isPrincipal: boolean;
   } | null>(null);
+  const [categoryRenameModal, setCategoryRenameModal] = useState<{
+    field: "grupo" | "categoria";
+    oldName: string;
+    newName: string;
+    isPrincipal: boolean;
+    scopeGrupo: string;
+  } | null>(null);
+  const [isRenamingCategory, setIsRenamingCategory] = useState(false);
   const [categoryDeleteModal, setCategoryDeleteModal] = useState<{
     field: "grupo" | "categoria";
     name: string;
@@ -350,6 +400,9 @@ export function DesktopWorkspace() {
   // Modo de Edição de Atalho Existente
   const [editingShortcut, setEditingShortcut] = useState<DesktopShortcut | null>(null);
 
+  // Pasta de Grupo de Abas aberta ao clicar no badge de multi-atalhos
+  const [openedTabGroup, setOpenedTabGroup] = useState<DesktopShortcut | null>(null);
+
   // Form de novo/editar atalho
   const [novoNome, setNovoNome] = useState("");
   const [novaUrl, setNovaUrl] = useState("");
@@ -358,7 +411,11 @@ export function DesktopWorkspace() {
   const [isCustomGrupo, setIsCustomGrupo] = useState(false);
   const [novaCategoria, setNovaCategoria] = useState("Geral");
   const [isCustomCategory, setIsCustomCategory] = useState(false);
-  const [novoTipo, setNovoTipo] = useState<"external" | "same_tab" | "new_window">("external");
+  const [novoTipo, setNovoTipo] = useState<"external" | "same_tab" | "new_window" | "tab_group">("external");
+  const [tabGroupItems, setTabGroupItems] = useState<Array<{ nome: string; url: string; shortcutId?: number }>>([
+    { nome: "", url: "" },
+    { nome: "", url: "" },
+  ]);
   const [novoIcone, setNovoIcone] = useState("globe");
   const [autoFavicon, setAutoFavicon] = useState<string | null>(null);
 
@@ -448,20 +505,40 @@ export function DesktopWorkspace() {
   }, [rawPrincipalShortcuts, user, isAdmin, sectorAccess]);
   const personalShortcuts = useMemo(() => shortcutsQuery.data?.personal ?? [], [shortcutsQuery.data]);
 
-  // Lista unificada de todas as categorias conhecidas para o dropdown
-  const allKnownCategories = useMemo(() => {
-    const set = new Set(DEFAULT_CATEGORIES);
-    principalShortcuts.forEach((s) => s.categoria && set.add(s.categoria));
-    personalShortcuts.forEach((s) => s.categoria && set.add(s.categoria));
-    return Array.from(set);
-  }, [principalShortcuts, personalShortcuts]);
-
-  const allKnownGrupos = useMemo(() => {
+  // Listas de Setores/Categorias separadas por área (Empresa vs Pessoal)
+  const principalKnownGrupos = useMemo(() => {
     const set = new Set<string>(["Geral"]);
     principalShortcuts.forEach((s) => s.grupo && set.add(s.grupo));
+    return Array.from(set);
+  }, [principalShortcuts]);
+
+  const personalKnownGrupos = useMemo(() => {
+    const set = new Set<string>(["Geral"]);
     personalShortcuts.forEach((s) => s.grupo && set.add(s.grupo));
     return Array.from(set);
-  }, [principalShortcuts, personalShortcuts]);
+  }, [personalShortcuts]);
+
+  const getKnownCategoriesForGrupo = (isPrincipal: boolean, grupoName: string) => {
+    const cleanGrupo = (grupoName || "Geral").trim() || "Geral";
+    const list = isPrincipal ? principalShortcuts : personalShortcuts;
+    const set = new Set<string>(isPrincipal ? DEFAULT_CATEGORIES : ["Geral"]);
+    list.forEach((s) => {
+      if ((s.grupo || "Geral") === cleanGrupo && s.categoria) {
+        set.add(s.categoria);
+      }
+    });
+    return Array.from(set);
+  };
+
+  const isModalPrincipal = editingShortcut
+    ? Boolean(editingShortcut.is_principal)
+    : activeTab === "principal";
+
+  const modalKnownGrupos = isModalPrincipal ? principalKnownGrupos : personalKnownGrupos;
+  const modalKnownCategories = useMemo(
+    () => getKnownCategoriesForGrupo(isModalPrincipal, novoGrupo),
+    [isModalPrincipal, novoGrupo, principalShortcuts, personalShortcuts]
+  );
 
   // Setores (Área Compartilhada) e Categorias Pai (Área Pessoal)
   const principalGrupos = useMemo(() => {
@@ -650,6 +727,327 @@ export function DesktopWorkspace() {
     }
   };
 
+  const getShortcutsForCategoryPill = (
+    field: "grupo" | "categoria",
+    name: string,
+    isPrincipal: boolean
+  ) => {
+    const list = isPrincipal ? principalShortcuts : personalShortcuts;
+    return list.filter((s) => {
+      if (field === "grupo") {
+        return (s.grupo || "Geral") === name;
+      }
+      const matchCat = (s.categoria || "Geral") === name;
+      if (!matchCat) return false;
+      if (selectedGrupo !== "todos") {
+        return (s.grupo || "Geral") === selectedGrupo;
+      }
+      return true;
+    });
+  };
+
+  const handleOpenAllInCategory = async (
+    field: "grupo" | "categoria",
+    name: string,
+    isPrincipal: boolean
+  ) => {
+    const targets = getShortcutsForCategoryPill(field, name, isPrincipal);
+    setCategoryContextMenu(null);
+
+    const normalizedTabs: Array<{ url: string; shortcutId?: number }> = [];
+    const normalizeUrl = (raw: string) => {
+      let u = (raw || "").trim();
+      if (!u) return null;
+      if (!u.startsWith("/") && !/^https?:\/\//i.test(u)) {
+        u = `https://${u}`;
+      }
+      if (u.startsWith("/")) {
+        u = `${window.location.origin}${u}`;
+      }
+      return u;
+    };
+
+    for (const s of targets) {
+      if (s.tipo === "tab_group" && Array.isArray(s.urls) && s.urls.length > 0) {
+        for (const item of s.urls) {
+          const u = normalizeUrl(item.url);
+          if (u) normalizedTabs.push({ url: u, shortcutId: item.shortcutId });
+        }
+      } else if (s.url) {
+        const u = normalizeUrl(s.url);
+        if (u) normalizedTabs.push({ url: u, shortcutId: s.id });
+      }
+    }
+
+    if (normalizedTabs.length === 0) {
+      toast.info(`Nenhum atalho com URL para abrir em "${name}".`);
+      return;
+    }
+
+    if (extensionState.installed) {
+      const res = await openTabGroupWithExtension(normalizedTabs);
+      if (res.ok) {
+        toast.success(`${res.count || normalizedTabs.length} aba(s) de "${name}" aberta(s)!`);
+        return;
+      }
+    }
+
+    let blocked = 0;
+    for (const tab of normalizedTabs) {
+      const win = window.open(tab.url, "_blank", "noopener,noreferrer");
+      if (!win) blocked++;
+    }
+    if (blocked > 0) {
+      toast.warning(
+        `O navegador bloqueou ${blocked} aba(s). Libere pop-ups para este site ou instale a Extensão MAVTC.`
+      );
+    } else {
+      toast.success(`${normalizedTabs.length} aba(s) de "${name}" aberta(s)!`);
+    }
+  };
+
+  // Renomear Setor / Categoria / Subcategoria
+  const handleConfirmCategoryRename = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!categoryRenameModal) return;
+    const { field, oldName, newName, isPrincipal, scopeGrupo } = categoryRenameModal;
+    const trimmed = newName.trim();
+    if (!trimmed) {
+      toast.error("Digite um nome válido.");
+      return;
+    }
+    if (trimmed.toLowerCase() === "todos") {
+      toast.error('O nome "Todos" é reservado para o filtro.');
+      return;
+    }
+    if (trimmed === oldName) {
+      setCategoryRenameModal(null);
+      return;
+    }
+
+    const list = isPrincipal ? principalShortcuts : personalShortcuts;
+    const targets = list.filter((s) => {
+      if (field === "grupo") {
+        return (s.grupo || "Geral") === oldName;
+      }
+      const matchCat = (s.categoria || "Geral") === oldName;
+      if (!matchCat) return false;
+      if (scopeGrupo !== "todos") {
+        return (s.grupo || "Geral") === scopeGrupo;
+      }
+      return true;
+    });
+
+    setIsRenamingCategory(true);
+    try {
+      await Promise.all(
+        targets.map((s) =>
+          desktopService.updateShortcut(s.id, { [field]: trimmed }, isAuthenticated)
+        )
+      );
+      if (field === "grupo" && selectedGrupo === oldName) setSelectedGrupo(trimmed);
+      if (field === "categoria" && selectedCategory === oldName) setSelectedCategory(trimmed);
+      setCategoryRenameModal(null);
+      await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
+      toast.success(`Renomeado de "${oldName}" para "${trimmed}" (${targets.length} atalho(s))!`);
+    } catch {
+      toast.error("Erro ao renomear.");
+    } finally {
+      setIsRenamingCategory(false);
+    }
+  };
+
+  // Drag & Drop de atalhos ou subcategorias para Setor / Categoria / Subcategoria
+  const handleShortcutDragStart = (e: React.DragEvent, shortcut: DesktopShortcut) => {
+    if (shortcut.is_principal && !canEditPrincipal) {
+      e.preventDefault();
+      return;
+    }
+    const sourceList = shortcut.is_principal ? principalShortcuts : personalShortcuts;
+    const moving =
+      selectedShortcutIds.size > 0 && selectedShortcutIds.has(shortcut.id)
+        ? sourceList.filter((s) => selectedShortcutIds.has(s.id))
+        : [shortcut];
+
+    justDraggedRef.current = true;
+    setDraggedSubcategory(null);
+    setDraggedShortcuts(moving);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", moving.map((s) => s.id).join(","));
+  };
+
+  const handleShortcutDragEnd = () => {
+    setDraggedShortcuts([]);
+    setDragOverTarget(null);
+    setTimeout(() => {
+      justDraggedRef.current = false;
+    }, 120);
+  };
+
+  const handleSubcategoryDragStart = (
+    e: React.DragEvent,
+    name: string,
+    isPrincipal: boolean
+  ) => {
+    if (name === "todos" || (isPrincipal && !canEditPrincipal)) {
+      e.preventDefault();
+      return;
+    }
+    justDraggedRef.current = true;
+    setDraggedShortcuts([]);
+    setDraggedSubcategory({
+      name,
+      sourceGrupo: selectedGrupo,
+      isPrincipal,
+    });
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", `subcat:${name}`);
+  };
+
+  const handleSubcategoryDragEnd = () => {
+    setDraggedSubcategory(null);
+    setDragOverTarget(null);
+    setTimeout(() => {
+      justDraggedRef.current = false;
+    }, 120);
+  };
+
+  const handleCategoryDragOver = (
+    e: React.DragEvent,
+    field: "grupo" | "categoria",
+    name: string,
+    isPrincipal: boolean
+  ) => {
+    if (name === "todos") return;
+    if (isPrincipal && !canEditPrincipal) return;
+
+    const validShortcutDrop =
+      draggedShortcuts.length > 0 && Boolean(draggedShortcuts[0]?.is_principal) === isPrincipal;
+    const validSubcatDrop =
+      field === "grupo" &&
+      draggedSubcategory !== null &&
+      draggedSubcategory.isPrincipal === isPrincipal;
+
+    if (!validShortcutDrop && !validSubcatDrop) return;
+
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (
+      !dragOverTarget ||
+      dragOverTarget.field !== field ||
+      dragOverTarget.name !== name ||
+      dragOverTarget.isPrincipal !== isPrincipal
+    ) {
+      setDragOverTarget({ field, name, isPrincipal });
+    }
+  };
+
+  const handleCategoryDragLeave = (
+    field: "grupo" | "categoria",
+    name: string,
+    isPrincipal: boolean
+  ) => {
+    setDragOverTarget((curr) =>
+      curr && curr.field === field && curr.name === name && curr.isPrincipal === isPrincipal
+        ? null
+        : curr
+    );
+  };
+
+  const handleCategoryDrop = async (
+    e: React.DragEvent,
+    field: "grupo" | "categoria",
+    name: string,
+    isPrincipal: boolean
+  ) => {
+    e.preventDefault();
+
+    // Caso 1: Soltar uma Subcategoria (ou Categoria Empresa) sobre uma Categoria Pai (ou Setor)
+    if (field === "grupo" && draggedSubcategory && draggedSubcategory.isPrincipal === isPrincipal) {
+      const subcat = draggedSubcategory;
+      setDraggedSubcategory(null);
+      setDragOverTarget(null);
+      if (name === "todos" || (isPrincipal && !canEditPrincipal)) return;
+
+      const list = isPrincipal ? principalShortcuts : personalShortcuts;
+      const matching = list.filter((s) => {
+        if ((s.categoria || "Geral") !== subcat.name) return false;
+        if (subcat.sourceGrupo !== "todos" && (s.grupo || "Geral") !== subcat.sourceGrupo) {
+          return false;
+        }
+        return (s.grupo || "Geral") !== name;
+      });
+
+      const childLabel = isPrincipal ? "Categoria" : "Subcategoria";
+      const parentLabel = isPrincipal ? "Setor" : "Categoria";
+
+      if (matching.length === 0) {
+        toast.info(`${childLabel} "${subcat.name}" já está em ${parentLabel} "${name}".`);
+        return;
+      }
+
+      try {
+        await Promise.all(
+          matching.map((s) =>
+            desktopService.updateShortcut(s.id, { grupo: name }, isAuthenticated)
+          )
+        );
+        setSelectedGrupo(name);
+        setSelectedCategory(subcat.name);
+        await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
+        toast.success(
+          `${childLabel} "${subcat.name}" movida para ${parentLabel} "${name}" (${matching.length} atalho(s))!`
+        );
+      } catch {
+        toast.error(`Erro ao mover ${childLabel} "${subcat.name}".`);
+      }
+      return;
+    }
+
+    // Caso 2: Soltar um ou mais Atalhos sobre Setor / Categoria / Subcategoria
+    const moving = draggedShortcuts.filter((s) => Boolean(s.is_principal) === isPrincipal);
+    setDraggedShortcuts([]);
+    setDragOverTarget(null);
+
+    if (name === "todos" || moving.length === 0) return;
+    if (isPrincipal && !canEditPrincipal) return;
+
+    const toUpdate = moving.filter((s) => {
+      const currentVal = field === "grupo" ? s.grupo || "Geral" : s.categoria || "Geral";
+      return currentVal !== name;
+    });
+
+    const targetLabel = isPrincipal
+      ? field === "grupo"
+        ? "Setor"
+        : "Categoria"
+      : field === "grupo"
+      ? "Categoria"
+      : "Subcategoria";
+
+    if (toUpdate.length === 0) {
+      toast.info(`Já está em ${targetLabel} "${name}".`);
+      return;
+    }
+
+    try {
+      await Promise.all(
+        toUpdate.map((s) =>
+          desktopService.updateShortcut(s.id, { [field]: name }, isAuthenticated)
+        )
+      );
+      setSelectedShortcutIds(new Set());
+      await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
+      toast.success(
+        toUpdate.length === 1
+          ? `"${toUpdate[0].nome}" movido para ${targetLabel} "${name}"!`
+          : `${toUpdate.length} atalhos movidos para ${targetLabel} "${name}"!`
+      );
+    } catch {
+      toast.error(`Erro ao mover para ${targetLabel} "${name}".`);
+    }
+  };
+
   // Tratamento de falhas de carregamento de favicons com cascata de fallbacks
   const handleFaviconImgError = (e: React.SyntheticEvent<HTMLImageElement, Event>, fallbackUrl?: string) => {
     const target = e.currentTarget;
@@ -725,9 +1123,8 @@ export function DesktopWorkspace() {
     const domain = extractDomain(val);
     if (domain) {
       const apex = extractApexDomain(domain);
-      const initialFavicon = apex && apex !== domain
-        ? `https://www.google.com/s2/favicons?domain=${apex}&sz=128`
-        : `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
+      const targetDomain = apex && apex !== domain ? apex : domain;
+      const initialFavicon = `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(`https://${targetDomain}`)}&size=256`;
       setAutoFavicon(initialFavicon);
       setNovoIcone(initialFavicon);
     } else if (!val.trim()) {
@@ -748,6 +1145,64 @@ export function DesktopWorkspace() {
     return () => clearTimeout(timer);
   }, [novaUrl]);
 
+  // Upload de imagem personalizada (PNG/SVG/WebP/JPG) no seletor de ícones
+  const handleCustomIconUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("Selecione um arquivo de imagem válido (PNG, SVG, WebP ou JPG).");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error("Imagem muito grande. Use um arquivo de até 2 MB.");
+      return;
+    }
+
+    if (file.type === "image/svg+xml") {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const result = typeof reader.result === "string" ? reader.result : "";
+        if (result) {
+          setNovoIcone(result);
+          setAutoFavicon(result);
+          setIconPickerOpen(false);
+          toast.success("Ícone SVG personalizado aplicado!");
+        }
+      };
+      reader.readAsDataURL(file);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 192;
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = "high";
+          ctx.drawImage(img, 0, 0, w, h);
+          const dataUrl = canvas.toDataURL("image/png");
+          setNovoIcone(dataUrl);
+          setAutoFavicon(dataUrl);
+          setIconPickerOpen(false);
+          toast.success("Ícone HD personalizado aplicado!");
+        }
+      };
+      img.onerror = () => toast.error("Não foi possível ler esta imagem.");
+      img.src = typeof reader.result === "string" ? reader.result : "";
+    };
+    reader.readAsDataURL(file);
+  };
+
   // Busca customizada de favicon na galeria de ícones
   const handleSearchCustomFavicon = async () => {
     const domain = extractDomain(customFaviconDomain);
@@ -755,7 +1210,7 @@ export function DesktopWorkspace() {
       toast.error("Digite um site ou domínio válido (ex: bezura.com.br, github.com)");
       return;
     }
-    const favUrl = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
+    const favUrl = `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(`https://${domain}`)}&size=256`;
     setCustomFaviconPreview(favUrl);
 
     try {
@@ -779,6 +1234,10 @@ export function DesktopWorkspace() {
     setNovaCategoria("Geral");
     setIsCustomCategory(false);
     setNovoTipo("external");
+    setTabGroupItems([
+      { nome: "", url: "" },
+      { nome: "", url: "" },
+    ]);
     setNovoIcone("globe");
     setAutoFavicon(null);
     setCustomFaviconDomain("");
@@ -796,11 +1255,32 @@ export function DesktopWorkspace() {
     setNovaUrl(shortcut.url);
     setNovaDescricao(shortcut.descricao || "");
     const rawTipo = shortcut.tipo;
-    setNovoTipo(rawTipo === "same_tab" || rawTipo === "new_window" ? rawTipo : "external");
+    setNovoTipo(
+      rawTipo === "same_tab" || rawTipo === "new_window" || rawTipo === "tab_group"
+        ? rawTipo
+        : "external"
+    );
+    if (rawTipo === "tab_group" && Array.isArray(shortcut.urls) && shortcut.urls.length > 0) {
+      setTabGroupItems(
+        shortcut.urls.map((item) => ({
+          nome: item.nome || "",
+          url: item.url || "",
+          shortcutId: item.shortcutId,
+        }))
+      );
+    } else {
+      setTabGroupItems([
+        { nome: "", url: "" },
+        { nome: "", url: "" },
+      ]);
+    }
     setNovoIcone(shortcut.icone || "globe");
 
     const grp = shortcut.grupo || "Geral";
-    if (allKnownGrupos.includes(grp)) {
+    const targetKnownGrupos = shortcut.is_principal ? principalKnownGrupos : personalKnownGrupos;
+    const targetKnownCategories = getKnownCategoriesForGrupo(Boolean(shortcut.is_principal), grp);
+
+    if (targetKnownGrupos.includes(grp)) {
       setIsCustomGrupo(false);
       setNovoGrupo(grp);
     } else {
@@ -809,7 +1289,7 @@ export function DesktopWorkspace() {
     }
 
     const cat = shortcut.categoria || "Geral";
-    if (DEFAULT_CATEGORIES.includes(cat) || allKnownCategories.includes(cat)) {
+    if (targetKnownCategories.includes(cat)) {
       setIsCustomCategory(false);
       setNovaCategoria(cat);
     } else {
@@ -826,8 +1306,8 @@ export function DesktopWorkspace() {
     e.preventDefault();
     e.stopPropagation();
 
-    const menuWidth = 224;
-    const menuHeight = 260;
+    const menuWidth = 248;
+    const menuHeight = 410;
     let x = e.clientX;
     let y = e.clientY;
 
@@ -840,6 +1320,26 @@ export function DesktopWorkspace() {
 
     setContextMenu({ x, y, shortcut });
   };
+
+  // Ajuste fino pela altura/largura real do menu de contexto para nunca cortar na tela
+  useLayoutEffect(() => {
+    if (!contextMenu || !contextMenuRef.current) return;
+    const rect = contextMenuRef.current.getBoundingClientRect();
+    const pad = 12;
+    let nextX = contextMenu.x;
+    let nextY = contextMenu.y;
+
+    if (rect.right > window.innerWidth - pad) {
+      nextX = Math.max(pad, window.innerWidth - rect.width - pad);
+    }
+    if (rect.bottom > window.innerHeight - pad) {
+      nextY = Math.max(pad, window.innerHeight - rect.height - pad);
+    }
+
+    if (nextX !== contextMenu.x || nextY !== contextMenu.y) {
+      setContextMenu((prev) => (prev ? { ...prev, x: nextX, y: nextY } : prev));
+    }
+  }, [contextMenu]);
 
   // Fechar menu de contexto ao clicar fora, rolar ou pressionar Escape
   useEffect(() => {
@@ -900,7 +1400,45 @@ export function DesktopWorkspace() {
     },
   });
 
-  const handleLaunch = (shortcut: DesktopShortcut) => {
+  const handleLaunch = async (shortcut: DesktopShortcut) => {
+    if (shortcut.tipo === "tab_group" && Array.isArray(shortcut.urls) && shortcut.urls.length > 0) {
+      const normalizedTabs = shortcut.urls
+        .map((item) => {
+          let u = (item.url || "").trim();
+          if (!u) return null;
+          if (!u.startsWith("/") && !/^https?:\/\//i.test(u)) {
+            u = `https://${u}`;
+          }
+          if (u.startsWith("/")) {
+            u = `${window.location.origin}${u}`;
+          }
+          return { url: u, shortcutId: item.shortcutId };
+        })
+        .filter((x): x is { url: string; shortcutId: number | undefined } => Boolean(x));
+
+      if (normalizedTabs.length === 0) return;
+
+      if (extensionState.installed) {
+        const res = await openTabGroupWithExtension(normalizedTabs);
+        if (res.ok) {
+          toast.success(`${res.count || normalizedTabs.length} abas abertas em grupo!`);
+          return;
+        }
+      }
+
+      let blocked = 0;
+      for (const tab of normalizedTabs) {
+        const win = window.open(tab.url, "_blank", "noopener,noreferrer");
+        if (!win) blocked++;
+      }
+      if (blocked > 0) {
+        toast.warning(
+          `O navegador bloqueou ${blocked} aba(s). Libere pop-ups para este site ou instale a Extensão MAVTC.`
+        );
+      }
+      return;
+    }
+
     if (shortcut.url) {
       let target = shortcut.url.trim();
       if (target.startsWith("/")) {
@@ -916,6 +1454,28 @@ export function DesktopWorkspace() {
       if (!/^https?:\/\//i.test(target)) {
         target = `https://${target}`;
       }
+
+      const hasCredential = Boolean(
+        shortcut.has_personal_credential || shortcut.has_shared_credential
+      );
+      if (
+        isAuthenticated &&
+        hasCredential &&
+        extensionState.installed &&
+        extensionState.authenticated &&
+        shortcut.tipo !== "same_tab"
+      ) {
+        const toastId = toast.loading(`Abrindo ${shortcut.nome} com Auto-Login...`);
+        const res = await openShortcutWithExtension(shortcut.id, target);
+        if (res.ok) {
+          toast.success(`Auto-login enviado para ${shortcut.nome}!`, { id: toastId });
+          return;
+        }
+        toast.error(res.error || "Não foi possível usar Auto-Login. Abrindo normalmente...", {
+          id: toastId,
+        });
+      }
+
       if (shortcut.tipo === "same_tab") {
         window.location.href = target;
       } else if (shortcut.tipo === "new_window") {
@@ -1035,6 +1595,7 @@ export function DesktopWorkspace() {
         <img
           src="/assets/suite-gestor.png"
           alt="Logan Gestor"
+          draggable={false}
           className="w-16 h-16 sm:w-20 sm:h-20 object-contain drop-shadow-[0_10px_22px_rgba(2,132,199,0.45)] transition-transform duration-300 group-hover:scale-110"
         />
       );
@@ -1044,6 +1605,7 @@ export function DesktopWorkspace() {
         <img
           src="/assets/suite-noc.png"
           alt="NOC Logan"
+          draggable={false}
           className="w-16 h-16 sm:w-20 sm:h-20 object-contain drop-shadow-[0_10px_22px_rgba(16,185,129,0.45)] transition-transform duration-300 group-hover:scale-110"
         />
       );
@@ -1067,6 +1629,7 @@ export function DesktopWorkspace() {
         <img
           src={icone}
           alt={shortcut.nome}
+          draggable={false}
           className="w-14 h-14 sm:w-16 sm:h-16 object-contain rounded-2xl drop-shadow-[0_8px_20px_rgba(0,0,0,0.35)] transition-transform duration-300 group-hover:scale-110 bg-white/5 p-1"
           onError={(e) => handleFaviconImgError(e, shortcut.url)}
         />
@@ -1117,10 +1680,33 @@ export function DesktopWorkspace() {
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!novoNome.trim() || !novaUrl.trim()) {
+    const isTabGroup = novoTipo === "tab_group";
+    const cleanedTabGroup = isTabGroup
+      ? tabGroupItems
+          .map((item) => {
+            let u = item.url.trim();
+            if (!u) return null;
+            if (!u.startsWith("/") && !/^https?:\/\//i.test(u)) u = `https://${u}`;
+            return {
+              nome: item.nome.trim() || undefined,
+              url: u,
+              ...(item.shortcutId ? { shortcutId: item.shortcutId } : {}),
+            };
+          })
+          .filter((x): x is { nome?: string; url: string; shortcutId?: number } => Boolean(x))
+      : [];
+
+    if (isTabGroup) {
+      if (!novoNome.trim() || cleanedTabGroup.length === 0) {
+        toast.error("Preencha o nome do grupo e ao menos 1 URL.");
+        return;
+      }
+    } else if (!novoNome.trim() || !novaUrl.trim()) {
       toast.error("Preencha o nome e o link da aplicação.");
       return;
     }
+
+    const effectiveUrl = isTabGroup ? cleanedTabGroup[0].url : novaUrl.trim();
     const grupoFinal = isCustomGrupo ? (novoGrupo.trim() || "Geral") : novoGrupo;
     const categoriaFinal = isCustomCategory ? (novaCategoria.trim() || "Geral") : novaCategoria;
 
@@ -1130,9 +1716,10 @@ export function DesktopWorkspace() {
         payload: {
           nome: novoNome.trim(),
           descricao: novaDescricao.trim() || null,
-          url: novaUrl.trim(),
+          url: effectiveUrl,
           tipo: novoTipo,
-          icone: novoIcone || "globe",
+          urls: isTabGroup ? cleanedTabGroup : [],
+          icone: novoIcone || (isTabGroup ? "layers" : "globe"),
           grupo: grupoFinal,
           categoria: categoriaFinal,
         },
@@ -1141,9 +1728,10 @@ export function DesktopWorkspace() {
       createMutation.mutate({
         nome: novoNome.trim(),
         descricao: novaDescricao.trim() || null,
-        url: novaUrl.trim(),
+        url: effectiveUrl,
         tipo: novoTipo,
-        icone: novoIcone || "globe",
+        urls: isTabGroup ? cleanedTabGroup : [],
+        icone: novoIcone || (isTabGroup ? "layers" : "globe"),
         grupo: grupoFinal,
         categoria: categoriaFinal,
         is_principal: canEditPrincipal && activeTab === "principal",
@@ -1213,7 +1801,7 @@ export function DesktopWorkspace() {
             className="flex items-center gap-2.5 cursor-pointer select-none group"
           >
             {appearance.customLogoUrl ? (
-              <img
+              <AdaptiveLogo
                 src={appearance.customLogoUrl}
                 alt="Logo"
                 className="h-9 max-w-[160px] object-contain group-hover:scale-105 transition-transform"
@@ -1369,14 +1957,38 @@ export function DesktopWorkspace() {
       <div className="relative z-10 flex-1 overflow-hidden w-full min-h-0" data-tour="apps-grid">
         {/* Botões flutuantes no canto superior direito da área de apps */}
         <div className="absolute top-4 right-5 z-30 flex items-center gap-2">
-          {isSuperAdmin && (
+          {(workspaceView === "pessoal" || canEditPrincipal) && (
             <button
               type="button"
-              onClick={() => navigate("/admin/tenants")}
-              className="p-2.5 rounded-2xl border border-amber-400/35 bg-slate-900/75 hover:bg-slate-800/95 text-amber-300 hover:text-amber-200 shadow-lg shadow-black/40 backdrop-blur-md transition-all hover:scale-105 hover:border-amber-400/60 cursor-pointer flex items-center gap-1.5"
-              title="Gerenciar Todos os Clientes (Master Admin)"
+              onClick={() => {
+                resetForm();
+                setActiveTab(workspaceView);
+                const initialGrupo = selectedGrupo !== "todos" ? selectedGrupo : "Geral";
+                const initialCat = selectedCategory !== "todos" ? selectedCategory : "Geral";
+                setNovoGrupo(initialGrupo);
+                setIsCustomGrupo(false);
+                setNovaCategoria(initialCat);
+                setIsCustomCategory(false);
+                setIsEditing(true);
+              }}
+              className={cn(
+                "p-2.5 rounded-2xl border bg-slate-900/75 hover:bg-slate-800/95 shadow-lg shadow-black/40 backdrop-blur-md transition-all hover:scale-105 cursor-pointer",
+                workspaceView === "pessoal"
+                  ? "border-purple-400/40 hover:border-purple-400/70 text-purple-300 hover:text-white"
+                  : "border-sky-400/40 hover:border-sky-400/70 text-sky-300 hover:text-white"
+              )}
+              title={
+                selectedGrupo !== "todos" || selectedCategory !== "todos"
+                  ? `Adicionar atalho em ${[
+                      selectedGrupo !== "todos" ? selectedGrupo : null,
+                      selectedCategory !== "todos" ? selectedCategory : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" / ")}`
+                  : `Adicionar atalho na ${workspaceView === "pessoal" ? "Área Pessoal" : "Área Compartilhada"}`
+              }
             >
-              <Building2 className="w-5 h-5" />
+              <Plus className="w-5 h-5" />
             </button>
           )}
           <button
@@ -1425,58 +2037,111 @@ export function DesktopWorkspace() {
               {principalGrupos.length > 1 && (
                 <div className="w-full flex flex-wrap items-center gap-2 pt-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Setor:</span>
-                  {principalGrupos.map((grp) => (
-                    <button
-                      key={grp}
-                      type="button"
-                      onClick={() => {
-                        setSelectedGrupo(grp);
-                        setSelectedCategory("todos");
-                      }}
-                      className={cn(
-                        "px-3.5 py-1.5 rounded-xl text-xs font-semibold capitalize transition-all cursor-pointer whitespace-nowrap",
-                        selectedGrupo === grp
-                          ? "bg-cyan-500 text-white font-bold shadow-md shadow-cyan-500/30"
-                          : "bg-white/5 text-slate-400 hover:text-white hover:bg-white/10"
-                      )}
-                    >
-                      {grp}
-                    </button>
-                  ))}
+                  {principalGrupos.map((grp) => {
+                    const isDraggingPrincipal =
+                      (draggedShortcuts.length > 0 && Boolean(draggedShortcuts[0]?.is_principal)) ||
+                      Boolean(draggedSubcategory?.isPrincipal);
+                    const canDropHere = isDraggingPrincipal && grp !== "todos" && canEditPrincipal;
+                    const isHovered =
+                      dragOverTarget?.field === "grupo" &&
+                      dragOverTarget?.name === grp &&
+                      dragOverTarget?.isPrincipal;
+                    return (
+                      <button
+                        key={grp}
+                        type="button"
+                        onClick={() => {
+                          setSelectedGrupo(grp);
+                          setSelectedCategory("todos");
+                        }}
+                        onContextMenu={(e) => {
+                          if (grp === "todos") return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setContextMenu(null);
+                          setCategoryContextMenu({
+                            x: e.clientX,
+                            y: e.clientY,
+                            field: "grupo",
+                            name: grp,
+                            isPrincipal: true,
+                          });
+                        }}
+                        onDragOver={(e) => handleCategoryDragOver(e, "grupo", grp, true)}
+                        onDragLeave={() => handleCategoryDragLeave("grupo", grp, true)}
+                        onDrop={(e) => handleCategoryDrop(e, "grupo", grp, true)}
+                        className={cn(
+                          "px-3.5 py-1.5 rounded-xl text-xs font-semibold capitalize transition-all cursor-pointer whitespace-nowrap",
+                          isHovered
+                            ? "bg-cyan-400 text-slate-950 font-extrabold scale-110 ring-2 ring-cyan-200 shadow-lg shadow-cyan-400/40"
+                            : selectedGrupo === grp
+                            ? "bg-cyan-500 text-white font-bold shadow-md shadow-cyan-500/30"
+                            : "bg-white/5 text-slate-400 hover:text-white hover:bg-white/10",
+                          canDropHere && !isHovered && "ring-1 ring-dashed ring-cyan-400/60"
+                        )}
+                      >
+                        {grp}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
               {principalCategories.length > 1 && (
                 <div className="w-full flex flex-wrap items-center gap-2 pt-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Categoria:</span>
-                  {principalCategories.map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setSelectedCategory(cat)}
-                      onContextMenu={(e) => {
-                        if (cat === "todos" || cat === "Geral" || !canEditPrincipal) return;
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setContextMenu(null);
-                        setCategoryContextMenu({
-                          x: e.clientX,
-                          y: e.clientY,
-                          field: "categoria",
-                          name: cat,
-                          isPrincipal: true,
-                        });
-                      }}
-                      className={cn(
-                        "px-3.5 py-1.5 rounded-xl text-xs font-semibold capitalize transition-all cursor-pointer whitespace-nowrap",
-                        selectedCategory === cat
-                          ? "bg-sky-500 text-white font-bold shadow-md shadow-sky-500/30"
-                          : "bg-slate-200/70 text-slate-600 hover:text-slate-900 hover:bg-slate-300/80 dark:bg-white/5 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/10"
-                      )}
-                    >
-                      {cat}
-                    </button>
-                  ))}
+                  {principalCategories.map((cat) => {
+                    const isDraggingPrincipal = draggedShortcuts.length > 0 && Boolean(draggedShortcuts[0]?.is_principal);
+                    const canDropHere = isDraggingPrincipal && cat !== "todos" && canEditPrincipal;
+                    const isHovered =
+                      dragOverTarget?.field === "categoria" &&
+                      dragOverTarget?.name === cat &&
+                      dragOverTarget?.isPrincipal;
+                    const isSelfDragged =
+                      draggedSubcategory?.isPrincipal && draggedSubcategory.name === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        draggable={cat !== "todos" && canEditPrincipal}
+                        onDragStart={(e) => handleSubcategoryDragStart(e, cat, true)}
+                        onDragEnd={handleSubcategoryDragEnd}
+                        onClick={() => {
+                          if (justDraggedRef.current) return;
+                          setSelectedCategory(cat);
+                        }}
+                        onDragOver={(e) => handleCategoryDragOver(e, "categoria", cat, true)}
+                        onDragLeave={() => handleCategoryDragLeave("categoria", cat, true)}
+                        onDrop={(e) => handleCategoryDrop(e, "categoria", cat, true)}
+                        onContextMenu={(e) => {
+                          if (cat === "todos") return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setContextMenu(null);
+                          setCategoryContextMenu({
+                            x: e.clientX,
+                            y: e.clientY,
+                            field: "categoria",
+                            name: cat,
+                            isPrincipal: true,
+                          });
+                        }}
+                        className={cn(
+                          "px-3.5 py-1.5 rounded-xl text-xs font-semibold capitalize transition-all cursor-pointer whitespace-nowrap",
+                          isSelfDragged && "opacity-45 scale-95",
+                          isHovered
+                            ? "bg-sky-400 text-slate-950 font-extrabold scale-110 ring-2 ring-sky-200 shadow-lg shadow-sky-400/40"
+                            : selectedCategory === cat
+                            ? "bg-sky-500 text-white font-bold shadow-md shadow-sky-500/30"
+                            : "bg-slate-200/70 text-slate-600 hover:text-slate-900 hover:bg-slate-300/80 dark:bg-white/5 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/10",
+                          canDropHere && !isHovered && "ring-1 ring-dashed ring-sky-400/60"
+                        )}
+                        title={cat !== "todos" && canEditPrincipal ? "Arraste para um Setor acima ou clique direito para renomear/excluir" : undefined}
+                      >
+                        {cat}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1523,7 +2188,11 @@ export function DesktopWorkspace() {
                   <div
                     key={shortcut.id}
                     data-shortcut-id={shortcut.id}
+                    draggable={canEditPrincipal}
+                    onDragStart={(e) => handleShortcutDragStart(e, shortcut)}
+                    onDragEnd={handleShortcutDragEnd}
                     onClick={() => {
+                      if (justDraggedRef.current) return;
                       if (selectedShortcutIds.size > 0) {
                         setSelectedShortcutIds((prev) => {
                           const next = new Set(prev);
@@ -1538,6 +2207,7 @@ export function DesktopWorkspace() {
                     onContextMenu={(e) => handleShortcutContextMenu(e, shortcut)}
                     className={cn(
                       "group relative flex flex-col items-center text-center p-3 sm:p-4 rounded-2xl cursor-pointer select-none transition-all duration-300 border focus:outline-none",
+                      draggedShortcuts.some((d) => d.id === shortcut.id) && "opacity-45 scale-95",
                       selectedShortcutIds.has(shortcut.id)
                         ? "bg-cyan-500/15 border-cyan-400/70 ring-2 ring-cyan-400/40 shadow-lg shadow-cyan-500/20"
                         : "bg-transparent border-transparent hover:bg-white/80 dark:hover:bg-white/[0.03] hover:border-slate-300/80 dark:hover:border-white/[0.08] hover:shadow-xl dark:hover:shadow-2xl dark:hover:shadow-black/40",
@@ -1545,6 +2215,33 @@ export function DesktopWorkspace() {
                     )}
                     title={shortcut.descricao || shortcut.nome}
                   >
+                    {/* Indicador de Senha Salva no Cofre ou Botão para Abrir Pasta (Grupo de Abas) */}
+                    {shortcut.tipo === "tab_group" ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setOpenedTabGroup(shortcut);
+                        }}
+                        className="absolute top-2 left-2 z-20 cursor-pointer group/folder"
+                        title={`Abrir pasta (${shortcut.urls?.length || 1} atalhos dentro)`}
+                      >
+                        <span className="inline-flex items-center gap-0.5 px-1.5 h-5 rounded-full bg-indigo-500/30 hover:bg-indigo-500 border border-indigo-400/60 text-indigo-100 hover:text-white text-[9px] font-bold shadow-sm transition-all hover:scale-110">
+                          <Layers className="w-2.5 h-2.5" />
+                          <span>{shortcut.urls?.length || 1}</span>
+                        </span>
+                      </button>
+                    ) : (shortcut.has_personal_credential || shortcut.has_shared_credential) && (
+                      <div
+                        className="absolute top-2 left-2 pointer-events-none z-20"
+                        title="Possui credencial criptografada no cofre"
+                      >
+                        <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 shadow-xs">
+                          <KeyRound className="w-2.5 h-2.5" />
+                        </span>
+                      </div>
+                    )}
+
                     {/* Dica de atalho (1..9, ↵) */}
                     <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-20">
                       <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md bg-slate-200/90 dark:bg-white/10 border border-slate-300 dark:border-white/15 text-[9px] font-mono font-bold text-slate-700 dark:text-slate-300 shadow-xs backdrop-blur-xs">
@@ -1659,58 +2356,113 @@ export function DesktopWorkspace() {
               {personalGrupos.length > 1 && (
                 <div className="w-full flex flex-wrap items-center gap-2 pt-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Categoria:</span>
-                  {personalGrupos.map((grp) => (
-                    <button
-                      key={grp}
-                      type="button"
-                      onClick={() => {
-                        setSelectedGrupo(grp);
-                        setSelectedCategory("todos");
-                      }}
-                      className={cn(
-                        "px-3.5 py-1.5 rounded-xl text-xs font-semibold capitalize transition-all cursor-pointer whitespace-nowrap",
-                        selectedGrupo === grp
-                          ? "bg-purple-600 text-white font-bold shadow-md shadow-purple-600/30"
-                          : "bg-white/5 text-slate-400 hover:text-white hover:bg-white/10"
-                      )}
-                    >
-                      {grp}
-                    </button>
-                  ))}
+                  {personalGrupos.map((grp) => {
+                    const isDraggingPersonal =
+                      (draggedShortcuts.length > 0 && !draggedShortcuts[0]?.is_principal) ||
+                      (draggedSubcategory !== null && !draggedSubcategory.isPrincipal);
+                    const canDropHere = isDraggingPersonal && grp !== "todos";
+                    const isHovered =
+                      dragOverTarget?.field === "grupo" &&
+                      dragOverTarget?.name === grp &&
+                      !dragOverTarget?.isPrincipal;
+                    return (
+                      <button
+                        key={grp}
+                        type="button"
+                        onClick={() => {
+                          setSelectedGrupo(grp);
+                          setSelectedCategory("todos");
+                        }}
+                        onContextMenu={(e) => {
+                          if (grp === "todos") return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setContextMenu(null);
+                          setCategoryContextMenu({
+                            x: e.clientX,
+                            y: e.clientY,
+                            field: "grupo",
+                            name: grp,
+                            isPrincipal: false,
+                          });
+                        }}
+                        onDragOver={(e) => handleCategoryDragOver(e, "grupo", grp, false)}
+                        onDragLeave={() => handleCategoryDragLeave("grupo", grp, false)}
+                        onDrop={(e) => handleCategoryDrop(e, "grupo", grp, false)}
+                        className={cn(
+                          "px-3.5 py-1.5 rounded-xl text-xs font-semibold capitalize transition-all cursor-pointer whitespace-nowrap",
+                          isHovered
+                            ? "bg-purple-400 text-slate-950 font-extrabold scale-110 ring-2 ring-purple-200 shadow-lg shadow-purple-400/40"
+                            : selectedGrupo === grp
+                            ? "bg-purple-600 text-white font-bold shadow-md shadow-purple-600/30"
+                            : "bg-white/5 text-slate-400 hover:text-white hover:bg-white/10",
+                          canDropHere && !isHovered && "ring-1 ring-dashed ring-purple-400/60"
+                        )}
+                      >
+                        {grp}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
 
               {personalCategories.length > 1 && (
                 <div className="w-full flex flex-wrap items-center gap-2 pt-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Subcategoria:</span>
-                  {personalCategories.map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setSelectedCategory(cat)}
-                      onContextMenu={(e) => {
-                        if (cat === "todos" || cat === "Geral") return;
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setContextMenu(null);
-                        setCategoryContextMenu({
-                          x: e.clientX,
-                          y: e.clientY,
-                          field: "categoria",
-                          name: cat,
-                          isPrincipal: false,
-                        });
-                      }}
-                      className={cn(
-                        "px-3.5 py-1.5 rounded-xl text-xs font-semibold capitalize transition-all cursor-pointer whitespace-nowrap",
-                        selectedCategory === cat
-                          ? "bg-indigo-600 text-white font-bold shadow-md shadow-indigo-600/30"
-                          : "bg-slate-200/70 text-slate-600 hover:text-slate-900 hover:bg-slate-300/80 dark:bg-white/5 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/10"
-                      )}
-                    >
-                      {cat}
-                    </button>
-                  ))}
+                  {personalCategories.map((cat) => {
+                    const isDraggingPersonal = draggedShortcuts.length > 0 && !draggedShortcuts[0]?.is_principal;
+                    const canDropHere = isDraggingPersonal && cat !== "todos";
+                    const isHovered =
+                      dragOverTarget?.field === "categoria" &&
+                      dragOverTarget?.name === cat &&
+                      !dragOverTarget?.isPrincipal;
+                    const isSelfDragged =
+                      draggedSubcategory !== null &&
+                      !draggedSubcategory.isPrincipal &&
+                      draggedSubcategory.name === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        draggable={cat !== "todos"}
+                        onDragStart={(e) => handleSubcategoryDragStart(e, cat, false)}
+                        onDragEnd={handleSubcategoryDragEnd}
+                        onClick={() => {
+                          if (justDraggedRef.current) return;
+                          setSelectedCategory(cat);
+                        }}
+                        onDragOver={(e) => handleCategoryDragOver(e, "categoria", cat, false)}
+                        onDragLeave={() => handleCategoryDragLeave("categoria", cat, false)}
+                        onDrop={(e) => handleCategoryDrop(e, "categoria", cat, false)}
+                        onContextMenu={(e) => {
+                          if (cat === "todos") return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setContextMenu(null);
+                          setCategoryContextMenu({
+                            x: e.clientX,
+                            y: e.clientY,
+                            field: "categoria",
+                            name: cat,
+                            isPrincipal: false,
+                          });
+                        }}
+                        className={cn(
+                          "px-3.5 py-1.5 rounded-xl text-xs font-semibold capitalize transition-all cursor-pointer whitespace-nowrap",
+                          isSelfDragged && "opacity-45 scale-95",
+                          isHovered
+                            ? "bg-indigo-400 text-slate-950 font-extrabold scale-110 ring-2 ring-indigo-200 shadow-lg shadow-indigo-400/40"
+                            : selectedCategory === cat
+                            ? "bg-indigo-600 text-white font-bold shadow-md shadow-indigo-600/30"
+                            : "bg-slate-200/70 text-slate-600 hover:text-slate-900 hover:bg-slate-300/80 dark:bg-white/5 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/10",
+                          canDropHere && !isHovered && "ring-1 ring-dashed ring-indigo-400/60"
+                        )}
+                        title={cat !== "todos" ? "Arraste para uma Categoria acima ou clique direito para renomear/excluir" : undefined}
+                      >
+                        {cat}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1758,7 +2510,11 @@ export function DesktopWorkspace() {
                     <div
                       key={shortcut.id}
                       data-shortcut-id={shortcut.id}
+                      draggable
+                      onDragStart={(e) => handleShortcutDragStart(e, shortcut)}
+                      onDragEnd={handleShortcutDragEnd}
                       onClick={() => {
+                        if (justDraggedRef.current) return;
                         if (selectedShortcutIds.size > 0) {
                           setSelectedShortcutIds((prev) => {
                             const next = new Set(prev);
@@ -1773,6 +2529,7 @@ export function DesktopWorkspace() {
                       onContextMenu={(e) => handleShortcutContextMenu(e, shortcut)}
                       className={cn(
                         "group relative flex flex-col items-center text-center p-3 sm:p-4 rounded-2xl cursor-pointer select-none transition-all duration-300 border focus:outline-none",
+                        draggedShortcuts.some((d) => d.id === shortcut.id) && "opacity-45 scale-95",
                         selectedShortcutIds.has(shortcut.id)
                           ? "bg-cyan-500/15 border-cyan-400/70 ring-2 ring-cyan-400/40 shadow-lg shadow-cyan-500/20"
                           : "bg-transparent border-transparent hover:bg-white/80 dark:hover:bg-white/[0.03] hover:border-slate-300/80 dark:hover:border-white/[0.08] hover:shadow-xl dark:hover:shadow-2xl dark:hover:shadow-black/40",
@@ -1780,6 +2537,32 @@ export function DesktopWorkspace() {
                       )}
                       title={shortcut.descricao || shortcut.nome}
                     >
+                      {shortcut.tipo === "tab_group" ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setOpenedTabGroup(shortcut);
+                          }}
+                          className="absolute top-2 left-2 z-20 cursor-pointer group/folder"
+                          title={`Abrir pasta (${shortcut.urls?.length || 1} atalhos dentro)`}
+                        >
+                          <span className="inline-flex items-center gap-0.5 px-1.5 h-5 rounded-full bg-indigo-500/30 hover:bg-indigo-500 border border-indigo-400/60 text-indigo-100 hover:text-white text-[9px] font-bold shadow-sm transition-all hover:scale-110">
+                            <Layers className="w-2.5 h-2.5" />
+                            <span>{shortcut.urls?.length || 1}</span>
+                          </span>
+                        </button>
+                      ) : (shortcut.has_personal_credential || shortcut.has_shared_credential) && (
+                        <div
+                          className="absolute top-2 left-2 pointer-events-none z-20"
+                          title="Possui credencial criptografada no cofre"
+                        >
+                          <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-300 shadow-xs">
+                            <KeyRound className="w-2.5 h-2.5" />
+                          </span>
+                        </div>
+                      )}
+
                       <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-20">
                         <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md bg-slate-200/90 dark:bg-white/10 border border-slate-300 dark:border-white/15 text-[9px] font-mono font-bold text-slate-700 dark:text-slate-300 shadow-xs backdrop-blur-xs">
                           {shortcutKey}
@@ -1887,15 +2670,21 @@ export function DesktopWorkspace() {
             className="inline-flex items-center gap-1.5 text-cyan-300 hover:text-cyan-200 font-medium transition-colors"
           >
             <img
-              src="https://www.google.com/s2/favicons?domain=mavi.tec.br&sz=64"
+              src="/assets/mavitec-favicon.png"
               alt="Mavitec"
-              className="w-3.5 h-3.5 rounded-xs"
+              className="w-3.5 h-3.5 object-contain"
             />
             <span>Mavitec &bull; mavi.tec.br</span>
           </a>
         </div>
         <div className="flex items-center gap-3 text-[10px] text-slate-500">
-          <span>&copy; {new Date().getFullYear()} Mavitec Group. Todos os direitos reservados.</span>
+          <span>&copy; {new Date().getFullYear()} Mavitec. Todos os direitos reservados.</span>
+          <a
+            href="mailto:contato@mavi.tec.br"
+            className="hover:text-cyan-300 transition-colors"
+          >
+            contato@mavi.tec.br
+          </a>
           <button
             type="button"
             onClick={() => setTourOpen(true)}
@@ -2095,6 +2884,107 @@ export function DesktopWorkspace() {
                 </div>
 
                 <div>
+                  <label className="block text-slate-600 dark:text-slate-400 font-semibold mb-1">Tipo de Abertura</label>
+                  <select
+                    value={novoTipo}
+                    onChange={(e) => {
+                      const next = e.target.value as "external" | "same_tab" | "new_window" | "tab_group";
+                      setNovoTipo(next);
+                      if (next === "tab_group" && novoIcone === "globe") {
+                        setNovoIcone("layers");
+                      }
+                    }}
+                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white text-xs outline-none focus:border-sky-500"
+                  >
+                    <option value="external">Em nova guia (Padrão)</option>
+                    <option value="same_tab">Em mesma guia</option>
+                    <option value="new_window">Em nova janela</option>
+                    <option value="tab_group">Grupo de Abas (Abrir várias abas)</option>
+                  </select>
+                </div>
+
+                {novoTipo === "tab_group" ? (
+                  <div className="space-y-2.5 p-3 rounded-2xl bg-slate-100/70 dark:bg-white/[0.03] border border-slate-200 dark:border-white/10">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                        <Layers className="w-3.5 h-3.5 text-cyan-400" />
+                        <span>Abas do Grupo ({tabGroupItems.filter((i) => i.url.trim()).length})</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setTabGroupItems((prev) => [...prev, { nome: "", url: "" }])}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-600 dark:text-cyan-300 text-[11px] font-bold cursor-pointer"
+                      >
+                        <Plus className="w-3 h-3" />
+                        <span>Adicionar Aba</span>
+                      </button>
+                    </div>
+
+                    <select
+                      value=""
+                      onChange={(e) => {
+                        const chosenId = Number(e.target.value);
+                        if (!chosenId) return;
+                        const found = [...principalShortcuts, ...personalShortcuts].find(
+                          (s) => s.id === chosenId && s.tipo !== "tab_group"
+                        );
+                        if (!found) return;
+                        setTabGroupItems((prev) => {
+                          const emptyIdx = prev.findIndex((p) => !p.url.trim());
+                          const nextItem = { nome: found.nome, url: found.url, shortcutId: found.id };
+                          if (emptyIdx >= 0) {
+                            const copy = [...prev];
+                            copy[emptyIdx] = nextItem;
+                            return copy;
+                          }
+                          return [...prev, nextItem];
+                        });
+                      }}
+                      className="w-full px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-200 text-[11px] outline-none"
+                    >
+                      <option value="">+ Puxar de um atalho existente (com auto-login)...</option>
+                      {[...principalShortcuts, ...personalShortcuts]
+                        .filter((s) => s.tipo !== "tab_group")
+                        .map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.nome} ({s.url})
+                          </option>
+                        ))}
+                    </select>
+
+                    <div className="space-y-1.5 max-h-44 overflow-y-auto pr-1">
+                      {tabGroupItems.map((item, idx) => (
+                        <div key={idx} className="flex items-center gap-1.5">
+                          <input
+                            type="text"
+                            value={item.url}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setTabGroupItems((prev) =>
+                                prev.map((it, i) => (i === idx ? { ...it, url: val, shortcutId: undefined } : it))
+                              );
+                            }}
+                            placeholder={`URL da aba ${idx + 1} (https://...)`}
+                            className="flex-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white outline-none focus:border-cyan-400"
+                          />
+                          {tabGroupItems.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setTabGroupItems((prev) => prev.filter((_, i) => i !== idx))
+                              }
+                              className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                              title="Remover aba"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-slate-600 dark:text-slate-400 font-semibold">URL / Link *</label>
                     <button
@@ -2157,24 +3047,12 @@ export function DesktopWorkspace() {
                     </div>
                   )}
                 </div>
-
-                <div>
-                  <label className="block text-slate-600 dark:text-slate-400 font-semibold mb-1">Tipo de Abertura</label>
-                  <select
-                    value={novoTipo}
-                    onChange={(e) => setNovoTipo(e.target.value as "external" | "same_tab" | "new_window")}
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white text-xs outline-none focus:border-sky-500"
-                  >
-                    <option value="external">Em nova guia (Padrão)</option>
-                    <option value="same_tab">Em mesma guia</option>
-                    <option value="new_window">Em nova janela</option>
-                  </select>
-                </div>
+                )}
 
                 {/* Setor (Compartilhada) ou Categoria (Pessoal) */}
                 <div>
                   <label className="block text-slate-600 dark:text-slate-400 font-semibold mb-1">
-                    {activeTab === "principal" ? "Setor" : "Categoria"}
+                    {isModalPrincipal ? "Setor" : "Categoria"}
                   </label>
                   <select
                     value={isCustomGrupo ? "__novo__" : novoGrupo}
@@ -2182,20 +3060,30 @@ export function DesktopWorkspace() {
                       if (e.target.value === "__novo__") {
                         setIsCustomGrupo(true);
                         setNovoGrupo("");
+                        if (!isCustomCategory) {
+                          setNovaCategoria("Geral");
+                        }
                       } else {
+                        const nextGrupo = e.target.value;
                         setIsCustomGrupo(false);
-                        setNovoGrupo(e.target.value);
+                        setNovoGrupo(nextGrupo);
+                        if (!isCustomCategory) {
+                          const nextCats = getKnownCategoriesForGrupo(isModalPrincipal, nextGrupo);
+                          if (!nextCats.includes(novaCategoria)) {
+                            setNovaCategoria("Geral");
+                          }
+                        }
                       }
                     }}
                     className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white text-xs outline-none focus:border-sky-500"
                   >
-                    {allKnownGrupos.map((grp) => (
+                    {modalKnownGrupos.map((grp) => (
                       <option key={grp} value={grp}>
                         {grp}
                       </option>
                     ))}
                     <option value="__novo__">
-                      {activeTab === "principal" ? "+ Novo setor personalizado..." : "+ Nova categoria personalizada..."}
+                      {isModalPrincipal ? "+ Novo setor personalizado..." : "+ Nova categoria personalizada..."}
                     </option>
                   </select>
 
@@ -2206,7 +3094,7 @@ export function DesktopWorkspace() {
                       required
                       value={novoGrupo}
                       onChange={(e) => setNovoGrupo(e.target.value)}
-                      placeholder={activeTab === "principal" ? "Digite o nome do setor..." : "Digite o nome da categoria..."}
+                      placeholder={isModalPrincipal ? "Digite o nome do setor..." : "Digite o nome da categoria..."}
                       className="w-full mt-2 px-3 py-2 rounded-xl bg-white dark:bg-white/5 border border-sky-500 text-slate-900 dark:text-white text-xs outline-none"
                     />
                   )}
@@ -2215,7 +3103,7 @@ export function DesktopWorkspace() {
                 {/* Categoria (Compartilhada) ou Subcategoria (Pessoal) */}
                 <div>
                   <label className="block text-slate-600 dark:text-slate-400 font-semibold mb-1">
-                    {activeTab === "principal" ? "Categoria" : "Subcategoria"}
+                    {isModalPrincipal ? "Categoria" : "Subcategoria"}
                   </label>
                   <select
                     value={isCustomCategory ? "__nova__" : novaCategoria}
@@ -2230,13 +3118,13 @@ export function DesktopWorkspace() {
                     }}
                     className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white text-xs outline-none focus:border-sky-500"
                   >
-                    {allKnownCategories.map((cat) => (
+                    {modalKnownCategories.map((cat) => (
                       <option key={cat} value={cat}>
                         {cat}
                       </option>
                     ))}
                     <option value="__nova__">
-                      {activeTab === "principal" ? "+ Outra Categoria personalizada..." : "+ Outra Subcategoria personalizada..."}
+                      {isModalPrincipal ? "+ Outra Categoria personalizada..." : "+ Outra Subcategoria personalizada..."}
                     </option>
                   </select>
 
@@ -2247,7 +3135,7 @@ export function DesktopWorkspace() {
                       required
                       value={novaCategoria}
                       onChange={(e) => setNovaCategoria(e.target.value)}
-                      placeholder={activeTab === "principal" ? "Digite o nome da nova categoria..." : "Digite o nome da nova subcategoria..."}
+                      placeholder={isModalPrincipal ? "Digite o nome da nova categoria..." : "Digite o nome da nova subcategoria..."}
                       className="w-full mt-2 px-3 py-2 rounded-xl bg-white dark:bg-white/5 border border-sky-500 text-slate-900 dark:text-white text-xs outline-none"
                     />
                   )}
@@ -2504,6 +3392,20 @@ export function DesktopWorkspace() {
                     </button>
                   </div>
                 )}
+
+                <label className="mt-2 flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-dashed border-sky-500/40 bg-sky-500/5 hover:bg-sky-500/10 text-xs text-sky-600 dark:text-sky-300 font-semibold cursor-pointer transition-colors">
+                  <span className="flex items-center gap-2">
+                    <Upload className="w-3.5 h-3.5 shrink-0" />
+                    <span>Ou enviar imagem HD própria (PNG, SVG, WebP)</span>
+                  </span>
+                  <span className="text-[10px] opacity-75">até 2 MB</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/svg+xml,image/webp,image/jpeg"
+                    onChange={handleCustomIconUpload}
+                    className="hidden"
+                  />
+                </label>
               </div>
               {/* Opção Favicon Oficial se Detectado */}
               {autoFavicon && (
@@ -2794,8 +3696,9 @@ export function DesktopWorkspace() {
       {/* 6. Menu de Contexto Personalizado (Botão Direito no Atalho) */}
       {contextMenu && (
         <div
+          ref={contextMenuRef}
           style={{ top: `${contextMenu.y}px`, left: `${contextMenu.x}px` }}
-          className="fixed z-[100] w-60 rounded-2xl bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-xl border border-slate-700/60 dark:border-white/10 shadow-2xl shadow-black/70 p-1.5 text-slate-200 animate-in fade-in zoom-in-95 duration-100 select-none"
+          className="fixed z-[100] w-60 max-h-[calc(100vh-24px)] overflow-y-auto rounded-2xl bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-xl border border-slate-700/60 dark:border-white/10 shadow-2xl shadow-black/70 p-1.5 text-slate-200 animate-in fade-in zoom-in-95 duration-100 select-none"
           onClick={(e) => e.stopPropagation()}
         >
           {/* Cabeçalho do Menu: Miniatura + Nome + Categoria */}
@@ -2824,7 +3727,16 @@ export function DesktopWorkspace() {
               className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer text-left"
             >
               <Play className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>Abrir Aplicativo</span>
+              <span>
+                {contextMenu.shortcut.tipo === "tab_group"
+                  ? `Abrir Grupo (${contextMenu.shortcut.urls?.length || 1} abas)`
+                  : extensionState.installed &&
+                      extensionState.authenticated &&
+                      (contextMenu.shortcut.has_personal_credential ||
+                        contextMenu.shortcut.has_shared_credential)
+                    ? "Abrir com Auto-Login ⚡"
+                    : "Abrir Aplicativo"}
+              </span>
             </button>
 
             <button
@@ -2867,6 +3779,41 @@ export function DesktopWorkspace() {
 
           {/* Divisor */}
           <div className="h-px bg-white/10 my-1" />
+
+          {/* Cofre de Senhas (Criptografado & Governança) */}
+          {isAuthenticated && (
+            <>
+              <div className="py-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCredentialModal({ shortcut: contextMenu.shortcut, mode: "view" });
+                    setContextMenu(null);
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-200 hover:text-cyan-300 hover:bg-cyan-500/15 transition-colors cursor-pointer text-left"
+                >
+                  <Eye className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                  <span>Ver Senha & Login</span>
+                </button>
+
+                {user?.role !== "VIEWER" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCredentialModal({ shortcut: contextMenu.shortcut, mode: "edit" });
+                      setContextMenu(null);
+                    }}
+                    className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-200 hover:text-amber-300 hover:bg-amber-500/15 transition-colors cursor-pointer text-left"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>Editar Senha / Cofre</span>
+                  </button>
+                )}
+              </div>
+
+              <div className="h-px bg-white/10 my-1" />
+            </>
+          )}
 
           {/* Ações de Gerenciamento & Edição */}
           <div className="py-1">
@@ -2939,6 +3886,12 @@ export function DesktopWorkspace() {
         </div>
       )}
 
+      <ShortcutCredentialModal
+        shortcut={credentialModal?.shortcut ?? null}
+        initialMode={credentialModal?.mode ?? "view"}
+        onClose={() => setCredentialModal(null)}
+      />
+
       <ChromeImportModal
         open={chromeImportOpen}
         onClose={() => setChromeImportOpen(false)}
@@ -2967,8 +3920,186 @@ export function DesktopWorkspace() {
         />
       )}
 
+      {/* Modal de Pasta (Grupo de Abas) aberto ao clicar no ícone de multi-atalhos */}
+      {openedTabGroup && (
+        <div
+          className="fixed inset-0 z-[65] flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-4"
+          onClick={() => setOpenedTabGroup(null)}
+        >
+          <div
+            className="w-full max-w-2xl rounded-3xl bg-slate-900/95 border border-indigo-400/30 shadow-2xl shadow-black/70 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Cabeçalho da Pasta */}
+            <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between gap-4 bg-gradient-to-r from-indigo-500/15 via-slate-900 to-slate-900">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-indigo-500/20 border border-indigo-400/35 flex items-center justify-center shrink-0">
+                  {renderPreviewIcon(openedTabGroup.icone || "layers")}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-base font-bold text-white truncate flex items-center gap-2">
+                    <span>{openedTabGroup.nome}</span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-500/25 border border-indigo-400/40 text-[10px] font-bold text-indigo-200">
+                      <Layers className="w-3 h-3" />
+                      {openedTabGroup.urls?.length || 0}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-slate-400 truncate">
+                    {openedTabGroup.descricao || "Clique em um atalho para abrir individualmente ou abra todos de uma vez."}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = openedTabGroup;
+                    setOpenedTabGroup(null);
+                    handleLaunch(target);
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Abrir Todos</span>
+                </button>
+                {(!openedTabGroup.is_principal || canEditPrincipal) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = openedTabGroup;
+                      setOpenedTabGroup(null);
+                      handleOpenEdit(target);
+                    }}
+                    className="p-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                    title="Editar pasta"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setOpenedTabGroup(null)}
+                  className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                  title="Fechar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Grade de Atalhos dentro da Pasta */}
+            <div className="p-6 max-h-[65vh] overflow-y-auto">
+              {Array.isArray(openedTabGroup.urls) && openedTabGroup.urls.length > 0 ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3.5">
+                  {openedTabGroup.urls.map((item, idx) => {
+                    const allPool = [...principalShortcuts, ...personalShortcuts];
+                    const linked = item.shortcutId
+                      ? allPool.find((s) => s.id === item.shortcutId)
+                      : allPool.find(
+                          (s) =>
+                            s.tipo !== "tab_group" &&
+                            s.url &&
+                            item.url &&
+                            s.url.trim().toLowerCase() === item.url.trim().toLowerCase()
+                        );
+
+                    const displayName =
+                      item.nome || linked?.nome || extractDomain(item.url) || `Atalho ${idx + 1}`;
+                    const domain = extractDomain(item.url);
+                    const hasCred = Boolean(
+                      linked?.has_personal_credential || linked?.has_shared_credential
+                    );
+                    const iconSource =
+                      linked?.icone ||
+                      (domain
+                        ? `https://t2.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=${encodeURIComponent(`https://${domain}`)}&size=256`
+                        : "globe");
+
+                    return (
+                      <button
+                        key={`${item.url}-${idx}`}
+                        type="button"
+                        onClick={() => {
+                          if (linked) {
+                            handleLaunch(linked);
+                            return;
+                          }
+                          let targetUrl = (item.url || "").trim();
+                          if (!targetUrl) return;
+                          if (!targetUrl.startsWith("/") && !/^https?:\/\//i.test(targetUrl)) {
+                            targetUrl = `https://${targetUrl}`;
+                          }
+                          window.open(targetUrl, "_blank", "noopener,noreferrer");
+                        }}
+                        className="group relative flex flex-col items-center text-center p-3.5 rounded-2xl border border-white/10 bg-white/[0.03] hover:bg-indigo-500/15 hover:border-indigo-400/50 transition-all cursor-pointer"
+                        title={item.url}
+                      >
+                        {hasCred && (
+                          <span
+                            className="absolute top-2 left-2 inline-flex items-center justify-center w-4 h-4 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-cyan-300"
+                            title="Possui credencial salva (auto-login)"
+                          >
+                            <KeyRound className="w-2.5 h-2.5" />
+                          </span>
+                        )}
+                        <div className="w-12 h-12 rounded-2xl bg-slate-950/60 border border-white/10 flex items-center justify-center mb-2.5 overflow-hidden group-hover:scale-105 transition-transform">
+                          {renderPreviewIcon(iconSource)}
+                        </div>
+                        <span className="text-xs font-semibold text-slate-100 group-hover:text-white line-clamp-2 leading-snug w-full">
+                          {displayName}
+                        </span>
+                        {domain && (
+                          <span className="text-[10px] text-slate-500 truncate w-full mt-0.5">
+                            {domain}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-center text-xs text-slate-400 py-8">
+                  Esta pasta ainda não possui atalhos configurados.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Dica Flutuante durante Arrastar e Soltar (Drag & Drop) */}
+      {(draggedShortcuts.length > 0 || draggedSubcategory) && (
+        <div className="pointer-events-none fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl border border-sky-400/50 bg-slate-900/95 backdrop-blur-md shadow-2xl flex items-center gap-2 text-xs text-sky-200 font-semibold">
+          {draggedSubcategory ? (
+            <span>
+              Arrastando{" "}
+              {draggedSubcategory.isPrincipal ? "Categoria" : "Subcategoria"}{" "}
+              <strong className="text-white">&quot;{draggedSubcategory.name}&quot;</strong>
+              {" — solte sobre "}
+              {draggedSubcategory.isPrincipal
+                ? "um Setor acima para mover"
+                : "uma Categoria acima para mover"}
+            </span>
+          ) : (
+            <span>
+              Arrastando{" "}
+              <strong className="text-white">
+                {draggedShortcuts.length === 1
+                  ? `"${draggedShortcuts[0].nome}"`
+                  : `${draggedShortcuts.length} atalhos`}
+              </strong>
+              {" — solte sobre "}
+              {draggedShortcuts[0]?.is_principal
+                ? "um Setor ou Categoria acima para mover"
+                : "uma Categoria ou Subcategoria acima para mover"}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Barra Flutuante de Ação em Lote quando há atalhos selecionados */}
-      {selectedShortcutIds.size > 0 && (
+      {selectedShortcutIds.size > 0 && draggedShortcuts.length === 0 && !draggedSubcategory && (
         <div className="fixed bottom-14 left-1/2 -translate-x-1/2 z-40 px-4 py-2.5 rounded-2xl border border-cyan-400/40 bg-slate-900/95 backdrop-blur-md shadow-2xl flex items-center gap-3 text-xs text-white">
           <span className="font-bold text-cyan-300">
             {selectedShortcutIds.size} selecionado(s)
@@ -2998,32 +4129,155 @@ export function DesktopWorkspace() {
         </div>
       )}
 
-      {/* Menu de Contexto (Botão Direito na Categoria / Subcategoria) */}
-      {categoryContextMenu && (
-        <div
-          className="fixed z-50 w-52 rounded-2xl border border-white/15 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-xl"
-          style={{
-            top: Math.min(categoryContextMenu.y, window.innerHeight - 90),
-            left: Math.min(categoryContextMenu.x, window.innerWidth - 220),
-          }}
-          onClick={(e) => e.stopPropagation()}
-        >
-          <button
-            type="button"
-            onClick={() => {
-              setCategoryDeleteModal({
-                field: categoryContextMenu.field,
-                name: categoryContextMenu.name,
-                isPrincipal: categoryContextMenu.isPrincipal,
-                deleteShortcuts: false,
-              });
-              setCategoryContextMenu(null);
+      {/* Menu de Contexto (Botão Direito na Categoria / Subcategoria / Setor) */}
+      {categoryContextMenu && (() => {
+        const pillShortcutsCount = getShortcutsForCategoryPill(
+          categoryContextMenu.field,
+          categoryContextMenu.name,
+          categoryContextMenu.isPrincipal
+        ).length;
+        const canManageCategory = !categoryContextMenu.isPrincipal || canEditPrincipal;
+
+        return (
+          <div
+            className="fixed z-50 w-56 rounded-2xl border border-white/15 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-xl space-y-0.5"
+            style={{
+              top: Math.min(categoryContextMenu.y, window.innerHeight - 150),
+              left: Math.min(categoryContextMenu.x, window.innerWidth - 235),
             }}
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer text-left"
+            onClick={(e) => e.stopPropagation()}
           >
-            <Trash2 className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Excluir &quot;{categoryContextMenu.name}&quot;</span>
-          </button>
+            <button
+              type="button"
+              onClick={() =>
+                handleOpenAllInCategory(
+                  categoryContextMenu.field,
+                  categoryContextMenu.name,
+                  categoryContextMenu.isPrincipal
+                )
+              }
+              className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-emerald-300 hover:text-white hover:bg-emerald-500/20 transition-colors cursor-pointer text-left"
+            >
+              <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Abrir todos ({pillShortcutsCount})</span>
+            </button>
+
+            {canManageCategory && (
+              <>
+                <div className="my-1 border-t border-white/10" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategoryRenameModal({
+                      field: categoryContextMenu.field,
+                      oldName: categoryContextMenu.name,
+                      newName: categoryContextMenu.name,
+                      isPrincipal: categoryContextMenu.isPrincipal,
+                      scopeGrupo: selectedGrupo,
+                    });
+                    setCategoryContextMenu(null);
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-sky-300 hover:text-white hover:bg-sky-500/20 transition-colors cursor-pointer text-left"
+                >
+                  <Pencil className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Renomear &quot;{categoryContextMenu.name}&quot;</span>
+                </button>
+
+                {categoryContextMenu.name !== "Geral" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategoryDeleteModal({
+                        field: categoryContextMenu.field,
+                        name: categoryContextMenu.name,
+                        isPrincipal: categoryContextMenu.isPrincipal,
+                        deleteShortcuts: false,
+                      });
+                      setCategoryContextMenu(null);
+                    }}
+                    className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:text-rose-300 hover:bg-rose-500/15 transition-colors cursor-pointer text-left"
+                  >
+                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">Excluir &quot;{categoryContextMenu.name}&quot;</span>
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* Modal para Renomear Setor / Categoria / Subcategoria */}
+      {categoryRenameModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4"
+          onClick={() => setCategoryRenameModal(null)}
+        >
+          <form
+            onSubmit={handleConfirmCategoryRename}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-3xl border border-white/15 bg-slate-900 p-6 shadow-2xl space-y-4 text-white"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Pencil className="w-4 h-4 text-sky-400" />
+                <span>
+                  Renomear{" "}
+                  {categoryRenameModal.isPrincipal
+                    ? categoryRenameModal.field === "grupo"
+                      ? "Setor"
+                      : "Categoria"
+                    : categoryRenameModal.field === "grupo"
+                    ? "Categoria"
+                    : "Subcategoria"}
+                </span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setCategoryRenameModal(null)}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-xs font-semibold text-slate-400">
+                Novo nome para &quot;{categoryRenameModal.oldName}&quot;
+              </label>
+              <input
+                type="text"
+                autoFocus
+                required
+                value={categoryRenameModal.newName}
+                onChange={(e) =>
+                  setCategoryRenameModal((prev) =>
+                    prev ? { ...prev, newName: e.target.value } : null
+                  )
+                }
+                placeholder="Digite o novo nome..."
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-sky-500/50 focus:border-sky-400 text-sm text-white outline-none"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setCategoryRenameModal(null)}
+                className="px-4 py-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-300 cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={isRenamingCategory}
+                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-xs font-bold text-white cursor-pointer flex items-center gap-1.5"
+              >
+                {isRenamingCategory && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>Salvar Novo Nome</span>
+              </button>
+            </div>
+          </form>
         </div>
       )}
 
