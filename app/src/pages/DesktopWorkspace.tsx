@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -69,6 +70,7 @@ import { ShortcutCredentialModal } from "@/components/ShortcutCredentialModal";
 import { CommandPaletteModal } from "@/components/CommandPaletteModal";
 import { TabGroupFolderModal } from "@/components/TabGroupFolderModal";
 import { AdaptiveLogo } from "@/components/shared/AdaptiveLogo";
+import { useShortcutGridDrag, type PillDropTarget } from "@/hooks/useShortcutGridDrag";
 import {
   listenExtensionPresence,
   openShortcutWithExtension,
@@ -362,8 +364,7 @@ export function DesktopWorkspace() {
   } | null>(null);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
 
-  // Arrastar e soltar (Drag & Drop) atalhos ou subcategorias para Setor / Categoria / Subcategoria
-  const [draggedShortcuts, setDraggedShortcuts] = useState<DesktopShortcut[]>([]);
+  // Arrastar e soltar (Drag & Drop) de subcategorias para Setor / Categoria
   const [draggedSubcategory, setDraggedSubcategory] = useState<{
     name: string;
     sourceGrupo: string;
@@ -420,7 +421,6 @@ export function DesktopWorkspace() {
     }
   });
   const [onlyFavorites, setOnlyFavorites] = useState(false);
-  const [dragOverShortcutId, setDragOverShortcutId] = useState<number | null>(null);
 
   useEffect(() => {
     try {
@@ -955,114 +955,171 @@ export function DesktopWorkspace() {
     }
   };
 
-  // Drag & Drop de atalhos ou subcategorias para Setor / Categoria / Subcategoria
-  const handleShortcutDragStart = (e: React.DragEvent, shortcut: DesktopShortcut) => {
-    if (shortcut.is_principal && !canEditPrincipal) {
-      e.preventDefault();
-      return;
-    }
-    const sourceList = shortcut.is_principal ? principalShortcuts : personalShortcuts;
-    const moving =
-      selectedShortcutIds.size > 0 && selectedShortcutIds.has(shortcut.id)
-        ? sourceList.filter((s) => selectedShortcutIds.has(s.id))
-        : [shortcut];
+  // Persistência otimista da reordenação de atalhos (sem flash ao soltar)
+  const handleCommitShortcutReorder = async (orderedVisibleIds: number[], isPrincipal: boolean) => {
+    if (isPrincipal && !canEditPrincipal) return;
+    const fullList = isPrincipal ? [...rawPrincipalShortcuts] : [...personalShortcuts];
+    fullList.sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0));
 
-    justDraggedRef.current = true;
-    setDraggedSubcategory(null);
-    setDraggedShortcuts(moving);
-    e.dataTransfer.effectAllowed = "move";
-    e.dataTransfer.setData("text/plain", moving.map((s) => s.id).join(","));
-  };
+    const visibleSet = new Set(orderedVisibleIds);
+    const byId = new Map(fullList.map((s) => [s.id, s]));
+    const reorderedVisible = orderedVisibleIds
+      .map((id) => byId.get(id))
+      .filter((s): s is DesktopShortcut => Boolean(s));
 
-  const handleShortcutDragEnd = () => {
-    setDraggedShortcuts([]);
-    setDragOverTarget(null);
-    setDragOverShortcutId(null);
-    setTimeout(() => {
-      justDraggedRef.current = false;
-    }, 120);
-  };
-
-  // Arrastar atalho sobre outro atalho: reordena na grade OU adiciona dentro de uma pasta (tab_group)
-  const handleShortcutCardDragOver = (e: React.DragEvent, target: DesktopShortcut) => {
-    if (draggedShortcuts.length === 0) return;
-    if (Boolean(draggedShortcuts[0]?.is_principal) !== Boolean(target.is_principal)) return;
-    if (target.is_principal && !canEditPrincipal) return;
-    if (draggedShortcuts.some((d) => d.id === target.id)) return;
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
-    if (dragOverShortcutId !== target.id) {
-      setDragOverShortcutId(target.id);
-    }
-  };
-
-  const handleShortcutCardDragLeave = (targetId: number) => {
-    setDragOverShortcutId((curr) => (curr === targetId ? null : curr));
-  };
-
-  const handleShortcutCardDrop = async (e: React.DragEvent, target: DesktopShortcut) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const moving = draggedShortcuts.filter(
-      (s) => Boolean(s.is_principal) === Boolean(target.is_principal) && s.id !== target.id
-    );
-    setDraggedShortcuts([]);
-    setDragOverShortcutId(null);
-    setDragOverTarget(null);
-    if (moving.length === 0) return;
-    if (target.is_principal && !canEditPrincipal) return;
-
-    // Se soltou em cima de uma pasta (tab_group), adiciona os atalhos dentro dela
-    if (target.tipo === "tab_group") {
-      const existing = Array.isArray(target.urls) ? [...target.urls] : [];
-      const toAdd: Array<{ nome?: string; url: string; shortcutId?: number }> = [];
-      for (const s of moving) {
-        if (s.tipo === "tab_group" && Array.isArray(s.urls)) {
-          s.urls.forEach((u) => toAdd.push(u));
-        } else if (s.url) {
-          toAdd.push({ nome: s.nome, url: s.url, shortcutId: s.id });
-        }
+    let visCursor = 0;
+    const merged = fullList.map((item) => {
+      if (visibleSet.has(item.id) && visCursor < reorderedVisible.length) {
+        return reorderedVisible[visCursor++];
       }
-      const existingUrls = new Set(existing.map((x) => x.url.trim().toLowerCase()));
-      const uniqueNew = toAdd.filter((x) => !existingUrls.has(x.url.trim().toLowerCase()));
-      if (uniqueNew.length === 0) {
-        toast.info(`Já está na pasta "${target.nome}".`);
-        return;
-      }
-      try {
-        await desktopService.updateShortcut(
-          target.id,
-          { tipo: "tab_group", urls: [...existing, ...uniqueNew] },
-          isAuthenticated
-        );
-        setSelectedShortcutIds(new Set());
-        await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
-        toast.success(`${uniqueNew.length} atalho(s) adicionado(s) à pasta "${target.nome}"!`);
-      } catch {
-        toast.error("Erro ao adicionar atalho à pasta.");
-      }
-      return;
-    }
+      return item;
+    });
 
-    // Caso contrário: reordena a grade colocando o(s) atalho(s) arrastado(s) na posição do alvo
-    const baseList = target.is_principal ? [...principalShortcuts] : [...personalShortcuts];
-    baseList.sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0));
-    const movingIds = new Set(moving.map((m) => m.id));
-    const remaining = baseList.filter((item) => !movingIds.has(item.id));
-    const targetIdx = remaining.findIndex((item) => item.id === target.id);
-    if (targetIdx === -1) return;
+    const updatedWithOrdem = merged.map((item, idx) => ({ ...item, ordem: idx + 1 }));
+    const payload = updatedWithOrdem.map((item) => ({ id: item.id, ordem: item.ordem }));
 
-    remaining.splice(targetIdx, 0, ...moving);
-    const payload = remaining.map((item, idx) => ({ id: item.id, ordem: idx + 1 }));
+    const queryKey = ["desktop-shortcuts", user?.id ?? "guest"];
+    const previousData = queryClient.getQueryData<{
+      principal: DesktopShortcut[];
+      personal: DesktopShortcut[];
+      isAdmin: boolean;
+    }>(queryKey);
+
+    queryClient.setQueryData<{
+      principal: DesktopShortcut[];
+      personal: DesktopShortcut[];
+      isAdmin: boolean;
+    }>(queryKey, (old) => {
+      if (!old) return old;
+      return isPrincipal
+        ? { ...old, principal: updatedWithOrdem }
+        : { ...old, personal: updatedWithOrdem };
+    });
+
     try {
       await desktopService.reorderShortcuts(payload, isAuthenticated);
       setSelectedShortcutIds(new Set());
-      await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
-      toast.success("Ordem dos atalhos atualizada!");
+      toast.success("Ordem dos atalhos atualizada!", { duration: 1800 });
     } catch {
+      if (previousData) {
+        queryClient.setQueryData(queryKey, previousData);
+      }
       toast.error("Erro ao salvar a nova ordem.");
     }
   };
+
+  // Soltar um ou mais atalhos no miolo de uma pasta (tab_group)
+  const handleDropShortcutsToFolder = async (movingRaw: DesktopShortcut[], target: DesktopShortcut) => {
+    const moving = movingRaw.filter(
+      (s) => Boolean(s.is_principal) === Boolean(target.is_principal) && s.id !== target.id
+    );
+    if (moving.length === 0) return;
+    if (target.is_principal && !canEditPrincipal) return;
+
+    const existing = Array.isArray(target.urls) ? [...target.urls] : [];
+    const toAdd: Array<{ nome?: string; url: string; shortcutId?: number }> = [];
+    for (const s of moving) {
+      if (s.tipo === "tab_group" && Array.isArray(s.urls)) {
+        s.urls.forEach((u) => toAdd.push(u));
+      } else if (s.url) {
+        toAdd.push({ nome: s.nome, url: s.url, shortcutId: s.id });
+      }
+    }
+    const existingUrls = new Set(existing.map((x) => x.url.trim().toLowerCase()));
+    const uniqueNew = toAdd.filter((x) => !existingUrls.has(x.url.trim().toLowerCase()));
+    if (uniqueNew.length === 0) {
+      toast.info(`Já está na pasta "${target.nome}".`);
+      return;
+    }
+    try {
+      await desktopService.updateShortcut(
+        target.id,
+        { tipo: "tab_group", urls: [...existing, ...uniqueNew] },
+        isAuthenticated
+      );
+      setSelectedShortcutIds(new Set());
+      await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
+      toast.success(`${uniqueNew.length} atalho(s) adicionado(s) à pasta "${target.nome}"!`);
+    } catch {
+      toast.error("Erro ao adicionar atalho à pasta.");
+    }
+  };
+
+  // Soltar um ou mais atalhos sobre Setor / Categoria / Subcategoria
+  const handleDropShortcutsToPill = async (movingRaw: DesktopShortcut[], target: PillDropTarget) => {
+    const { field, name, isPrincipal } = target;
+    const moving = movingRaw.filter((s) => Boolean(s.is_principal) === isPrincipal);
+    if (name === "todos" || moving.length === 0) return;
+    if (isPrincipal && !canEditPrincipal) return;
+
+    const toUpdate = moving.filter((s) => {
+      const currentVal = field === "grupo" ? s.grupo || "Geral" : s.categoria || "Geral";
+      return currentVal !== name;
+    });
+
+    const targetLabel = isPrincipal
+      ? field === "grupo"
+        ? "Setor"
+        : "Categoria"
+      : field === "grupo"
+      ? "Categoria"
+      : "Subcategoria";
+
+    if (toUpdate.length === 0) {
+      toast.info(`Já está em ${targetLabel} "${name}".`);
+      return;
+    }
+
+    try {
+      await Promise.all(
+        toUpdate.map((s) =>
+          desktopService.updateShortcut(s.id, { [field]: name }, isAuthenticated)
+        )
+      );
+      setSelectedShortcutIds(new Set());
+      await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
+      toast.success(
+        toUpdate.length === 1
+          ? `"${toUpdate[0].nome}" movido para ${targetLabel} "${name}"!`
+          : `${toUpdate.length} atalhos movidos para ${targetLabel} "${name}"!`
+      );
+    } catch {
+      toast.error(`Erro ao mover para ${targetLabel} "${name}".`);
+    }
+  };
+
+  // Motor de arrastar fluido com FLIP (os demais atalhos se afastam suavemente em tempo real)
+  const {
+    dragSession,
+    dropFolderId,
+    dropPillTarget,
+    justDraggedRef: gridJustDraggedRef,
+    overlayOuterRef,
+    overlayInnerRef,
+    registerCardEl,
+    registerContainerEl,
+    handleCardPointerDown,
+    getOrderedShortcuts,
+  } = useShortcutGridDrag({
+    filteredPrincipal,
+    filteredPersonal,
+    canEditPrincipal,
+    selectedShortcutIds,
+    favoriteIds,
+    onCommitReorder: handleCommitShortcutReorder,
+    onDropToPill: handleDropShortcutsToPill,
+    onDropToFolder: handleDropShortcutsToFolder,
+  });
+
+  const displayedPrincipal = useMemo(
+    () => getOrderedShortcuts(filteredPrincipal, true),
+    [getOrderedShortcuts, filteredPrincipal]
+  );
+  const displayedPersonal = useMemo(
+    () => getOrderedShortcuts(filteredPersonal, false),
+    [getOrderedShortcuts, filteredPersonal]
+  );
+  const activePillHover = dropPillTarget || dragOverTarget;
 
   // Agrupar atalhos selecionados em lote dentro de uma nova pasta (tab_group)
   const handleGroupSelectedIntoFolder = async () => {
@@ -1133,7 +1190,6 @@ export function DesktopWorkspace() {
       return;
     }
     justDraggedRef.current = true;
-    setDraggedShortcuts([]);
     setDraggedSubcategory({
       name,
       sourceGrupo: selectedGrupo,
@@ -1160,14 +1216,12 @@ export function DesktopWorkspace() {
     if (name === "todos") return;
     if (isPrincipal && !canEditPrincipal) return;
 
-    const validShortcutDrop =
-      draggedShortcuts.length > 0 && Boolean(draggedShortcuts[0]?.is_principal) === isPrincipal;
     const validSubcatDrop =
       field === "grupo" &&
       draggedSubcategory !== null &&
       draggedSubcategory.isPrincipal === isPrincipal;
 
-    if (!validShortcutDrop && !validSubcatDrop) return;
+    if (!validSubcatDrop) return;
 
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
@@ -1243,48 +1297,7 @@ export function DesktopWorkspace() {
       return;
     }
 
-    // Caso 2: Soltar um ou mais Atalhos sobre Setor / Categoria / Subcategoria
-    const moving = draggedShortcuts.filter((s) => Boolean(s.is_principal) === isPrincipal);
-    setDraggedShortcuts([]);
     setDragOverTarget(null);
-
-    if (name === "todos" || moving.length === 0) return;
-    if (isPrincipal && !canEditPrincipal) return;
-
-    const toUpdate = moving.filter((s) => {
-      const currentVal = field === "grupo" ? s.grupo || "Geral" : s.categoria || "Geral";
-      return currentVal !== name;
-    });
-
-    const targetLabel = isPrincipal
-      ? field === "grupo"
-        ? "Setor"
-        : "Categoria"
-      : field === "grupo"
-      ? "Categoria"
-      : "Subcategoria";
-
-    if (toUpdate.length === 0) {
-      toast.info(`Já está em ${targetLabel} "${name}".`);
-      return;
-    }
-
-    try {
-      await Promise.all(
-        toUpdate.map((s) =>
-          desktopService.updateShortcut(s.id, { [field]: name }, isAuthenticated)
-        )
-      );
-      setSelectedShortcutIds(new Set());
-      await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
-      toast.success(
-        toUpdate.length === 1
-          ? `"${toUpdate[0].nome}" movido para ${targetLabel} "${name}"!`
-          : `${toUpdate.length} atalhos movidos para ${targetLabel} "${name}"!`
-      );
-    } catch {
-      toast.error(`Erro ao mover para ${targetLabel} "${name}".`);
-    }
   };
 
   // Tratamento de falhas de carregamento de favicons com cascata de fallbacks
@@ -2240,6 +2253,7 @@ export function DesktopWorkspace() {
         >
           {/* SLIDE 1: ÁREA COMPARTILHADA (CORPORATIVA) */}
           <main
+            ref={(el) => registerContainerEl(true, el)}
             data-slide="principal"
             onMouseDown={handleMainMouseDown}
             className="w-1/2 h-full overflow-y-auto px-6 sm:px-10 lg:px-16 py-6 flex flex-col max-w-7xl mx-auto custom-scrollbar select-none"
@@ -2266,17 +2280,20 @@ export function DesktopWorkspace() {
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Setor:</span>
                   {principalGrupos.map((grp) => {
                     const isDraggingPrincipal =
-                      (draggedShortcuts.length > 0 && Boolean(draggedShortcuts[0]?.is_principal)) ||
+                      Boolean(dragSession && dragSession.isPrincipal && !dragSession.settling) ||
                       Boolean(draggedSubcategory?.isPrincipal);
                     const canDropHere = isDraggingPrincipal && grp !== "todos" && canEditPrincipal;
                     const isHovered =
-                      dragOverTarget?.field === "grupo" &&
-                      dragOverTarget?.name === grp &&
-                      dragOverTarget?.isPrincipal;
+                      activePillHover?.field === "grupo" &&
+                      activePillHover?.name === grp &&
+                      activePillHover?.isPrincipal;
                     return (
                       <button
                         key={grp}
                         type="button"
+                        data-drop-field={grp !== "todos" && canEditPrincipal ? "grupo" : undefined}
+                        data-drop-name={grp !== "todos" && canEditPrincipal ? grp : undefined}
+                        data-drop-principal={grp !== "todos" && canEditPrincipal ? "true" : undefined}
                         onClick={() => {
                           setSelectedGrupo(grp);
                           setSelectedCategory("todos");
@@ -2318,18 +2335,23 @@ export function DesktopWorkspace() {
                 <div className="w-full flex flex-wrap items-center gap-2 pt-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Categoria:</span>
                   {principalCategories.map((cat) => {
-                    const isDraggingPrincipal = draggedShortcuts.length > 0 && Boolean(draggedShortcuts[0]?.is_principal);
+                    const isDraggingPrincipal = Boolean(
+                      dragSession && dragSession.isPrincipal && !dragSession.settling
+                    );
                     const canDropHere = isDraggingPrincipal && cat !== "todos" && canEditPrincipal;
                     const isHovered =
-                      dragOverTarget?.field === "categoria" &&
-                      dragOverTarget?.name === cat &&
-                      dragOverTarget?.isPrincipal;
+                      activePillHover?.field === "categoria" &&
+                      activePillHover?.name === cat &&
+                      activePillHover?.isPrincipal;
                     const isSelfDragged =
                       draggedSubcategory?.isPrincipal && draggedSubcategory.name === cat;
                     return (
                       <button
                         key={cat}
                         type="button"
+                        data-drop-field={cat !== "todos" && canEditPrincipal ? "categoria" : undefined}
+                        data-drop-name={cat !== "todos" && canEditPrincipal ? cat : undefined}
+                        data-drop-principal={cat !== "todos" && canEditPrincipal ? "true" : undefined}
                         draggable={cat !== "todos" && canEditPrincipal}
                         onDragStart={(e) => handleSubcategoryDragStart(e, cat, true)}
                         onDragEnd={handleSubcategoryDragEnd}
@@ -2389,7 +2411,7 @@ export function DesktopWorkspace() {
                     )
               )}
             >
-              {filteredPrincipal.map((shortcut, index) => {
+              {displayedPrincipal.map((shortcut, index) => {
                 const brandColor = getToolBrandColor(shortcut);
                 const shortcutKey = index < 9 ? `${index + 1}` : "↵";
                 const cardWidthClass =
@@ -2411,18 +2433,23 @@ export function DesktopWorkspace() {
                     ? "w-20 h-20"
                     : "w-16 h-16 sm:w-18 sm:h-18";
 
+                const isGridDragging = Boolean(dragSession && dragSession.isPrincipal);
+                const isDraggedPlaceholder = Boolean(
+                  isGridDragging && dragSession?.activeId === shortcut.id
+                );
+                const isFolderDropTarget = Boolean(
+                  isGridDragging && !dragSession?.settling && dropFolderId === shortcut.id
+                );
+
                 return (
                   <div
                     key={shortcut.id}
+                    ref={(el) => registerCardEl(true, shortcut.id, el)}
                     data-shortcut-id={shortcut.id}
-                    draggable={canEditPrincipal}
-                    onDragStart={(e) => handleShortcutDragStart(e, shortcut)}
-                    onDragEnd={handleShortcutDragEnd}
-                    onDragOver={(e) => handleShortcutCardDragOver(e, shortcut)}
-                    onDragLeave={() => handleShortcutCardDragLeave(shortcut.id)}
-                    onDrop={(e) => handleShortcutCardDrop(e, shortcut)}
+                    onPointerDown={(e) => handleCardPointerDown(e, shortcut)}
+                    onDragStart={(e) => e.preventDefault()}
                     onClick={() => {
-                      if (justDraggedRef.current) return;
+                      if (justDraggedRef.current || gridJustDraggedRef.current) return;
                       if (selectedShortcutIds.size > 0) {
                         setSelectedShortcutIds((prev) => {
                           const next = new Set(prev);
@@ -2436,19 +2463,37 @@ export function DesktopWorkspace() {
                     }}
                     onContextMenu={(e) => handleShortcutContextMenu(e, shortcut)}
                     className={cn(
-                      "group relative flex flex-col items-center text-center p-3 sm:p-4 rounded-2xl cursor-pointer select-none transition-all duration-300 border focus:outline-none",
-                      draggedShortcuts.some((d) => d.id === shortcut.id) && "opacity-45 scale-95",
-                      dragOverShortcutId === shortcut.id &&
-                        (shortcut.tipo === "tab_group"
-                          ? "ring-2 ring-indigo-400 bg-indigo-500/20 scale-105"
-                          : "ring-2 ring-sky-400 bg-sky-500/15"),
-                      selectedShortcutIds.has(shortcut.id)
+                      "group relative flex flex-col items-center text-center p-3 sm:p-4 rounded-2xl select-none border focus:outline-none",
+                      canEditPrincipal ? "cursor-pointer active:cursor-grabbing" : "cursor-pointer",
+                      isGridDragging
+                        ? "transition-[background-color,border-color,box-shadow,opacity] duration-200"
+                        : "transition-all duration-300",
+                      isDraggedPlaceholder
+                        ? "border-2 border-dashed border-sky-400/55 bg-sky-500/[0.08] shadow-inner"
+                        : isFolderDropTarget
+                        ? "ring-2 ring-indigo-400 border-indigo-400/70 bg-indigo-500/20 shadow-xl shadow-indigo-500/30 scale-105 z-20"
+                        : selectedShortcutIds.has(shortcut.id)
                         ? "bg-cyan-500/15 border-cyan-400/70 ring-2 ring-cyan-400/40 shadow-lg shadow-cyan-500/20"
+                        : isGridDragging
+                        ? "bg-transparent border-transparent"
                         : "bg-transparent border-transparent hover:bg-white/80 dark:hover:bg-white/[0.03] hover:border-slate-300/80 dark:hover:border-white/[0.08] hover:shadow-xl dark:hover:shadow-2xl dark:hover:shadow-black/40",
                       cardWidthClass
                     )}
-                    title={shortcut.descricao || shortcut.nome}
+                    title={isGridDragging ? undefined : shortcut.descricao || shortcut.nome}
                   >
+                    {isFolderDropTarget && (
+                      <div className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-full bg-indigo-500 text-white text-[9px] font-bold whitespace-nowrap shadow-lg">
+                        Soltar na pasta
+                      </div>
+                    )}
+
+                    {/* Conteúdo do card (esmaecido quando o slot é o placeholder do card arrastado) */}
+                    <div
+                      className={cn(
+                        "w-full flex flex-col items-center transition-opacity duration-150",
+                        isDraggedPlaceholder && "opacity-15 pointer-events-none"
+                      )}
+                    >
                     {/* Indicador de Senha Salva no Cofre ou Botão para Abrir Pasta (Grupo de Abas) */}
                     {shortcut.tipo === "tab_group" ? (
                       <button
@@ -2477,16 +2522,27 @@ export function DesktopWorkspace() {
                     )}
 
                     {/* Dica de atalho (1..9, ↵) */}
-                    <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-20">
-                      <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md bg-slate-200/90 dark:bg-white/10 border border-slate-300 dark:border-white/15 text-[9px] font-mono font-bold text-slate-700 dark:text-slate-300 shadow-xs backdrop-blur-xs">
-                        {shortcutKey}
-                      </span>
-                    </div>
+                    {!isGridDragging && (
+                      <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-20">
+                        <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md bg-slate-200/90 dark:bg-white/10 border border-slate-300 dark:border-white/15 text-[9px] font-mono font-bold text-slate-700 dark:text-slate-300 shadow-xs backdrop-blur-xs">
+                          {shortcutKey}
+                        </span>
+                      </div>
+                    )}
 
                     {/* Ícone puro com elevação suave APENAS no hover */}
-                    <div className={cn("relative flex items-center justify-center shrink-0 mb-2.5 transition-transform duration-300 group-hover:-translate-y-1.5", iconOuterClass)}>
+                    <div
+                      className={cn(
+                        "relative flex items-center justify-center shrink-0 mb-2.5 transition-transform duration-300",
+                        !isGridDragging && "group-hover:-translate-y-1.5",
+                        iconOuterClass
+                      )}
+                    >
                       <div
-                        className="absolute inset-1 rounded-full blur-xl opacity-0 group-hover:opacity-50 transition-opacity duration-300 pointer-events-none"
+                        className={cn(
+                          "absolute inset-1 rounded-full blur-xl opacity-0 transition-opacity duration-300 pointer-events-none",
+                          !isGridDragging && "group-hover:opacity-50"
+                        )}
                         style={{ backgroundColor: brandColor }}
                       />
                       <div className={cn("relative z-10 flex items-center justify-center", iconInnerClass)}>
@@ -2504,12 +2560,13 @@ export function DesktopWorkspace() {
                     )}
 
                     {/* Descrição em Tooltip Absoluto Flutuante: NUNCA afeta a altura do card ou a posição dos ícones */}
-                    {shortcut.descricao && (
+                    {shortcut.descricao && !isGridDragging && (
                       <div className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-1.5 z-30 w-44 p-2 rounded-xl bg-slate-900/95 dark:bg-slate-950/95 text-white text-[10px] leading-tight text-center border border-white/10 shadow-xl opacity-0 scale-95 group-hover:opacity-100 group-hover:scale-100 transition-all duration-200 backdrop-blur-md">
                         {shortcut.descricao}
                         <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rotate-45 bg-slate-900 dark:bg-slate-950 border-t border-l border-white/10" />
                       </div>
                     )}
+                    </div>
                   </div>
                 );
               })}
@@ -2566,6 +2623,7 @@ export function DesktopWorkspace() {
 
           {/* SLIDE 2: ÁREA PESSOAL (ATALHOS PRIVADOS DO OPERADOR) */}
           <main
+            ref={(el) => registerContainerEl(false, el)}
             data-slide="pessoal"
             onMouseDown={handleMainMouseDown}
             className="w-1/2 h-full overflow-y-auto px-6 sm:px-10 lg:px-16 py-6 flex flex-col max-w-7xl mx-auto custom-scrollbar select-none"
@@ -2592,17 +2650,20 @@ export function DesktopWorkspace() {
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Categoria:</span>
                   {personalGrupos.map((grp) => {
                     const isDraggingPersonal =
-                      (draggedShortcuts.length > 0 && !draggedShortcuts[0]?.is_principal) ||
+                      Boolean(dragSession && !dragSession.isPrincipal && !dragSession.settling) ||
                       (draggedSubcategory !== null && !draggedSubcategory.isPrincipal);
                     const canDropHere = isDraggingPersonal && grp !== "todos";
                     const isHovered =
-                      dragOverTarget?.field === "grupo" &&
-                      dragOverTarget?.name === grp &&
-                      !dragOverTarget?.isPrincipal;
+                      activePillHover?.field === "grupo" &&
+                      activePillHover?.name === grp &&
+                      !activePillHover?.isPrincipal;
                     return (
                       <button
                         key={grp}
                         type="button"
+                        data-drop-field={grp !== "todos" ? "grupo" : undefined}
+                        data-drop-name={grp !== "todos" ? grp : undefined}
+                        data-drop-principal={grp !== "todos" ? "false" : undefined}
                         onClick={() => {
                           setSelectedGrupo(grp);
                           setSelectedCategory("todos");
@@ -2644,12 +2705,14 @@ export function DesktopWorkspace() {
                 <div className="w-full flex flex-wrap items-center gap-2 pt-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Subcategoria:</span>
                   {personalCategories.map((cat) => {
-                    const isDraggingPersonal = draggedShortcuts.length > 0 && !draggedShortcuts[0]?.is_principal;
+                    const isDraggingPersonal = Boolean(
+                      dragSession && !dragSession.isPrincipal && !dragSession.settling
+                    );
                     const canDropHere = isDraggingPersonal && cat !== "todos";
                     const isHovered =
-                      dragOverTarget?.field === "categoria" &&
-                      dragOverTarget?.name === cat &&
-                      !dragOverTarget?.isPrincipal;
+                      activePillHover?.field === "categoria" &&
+                      activePillHover?.name === cat &&
+                      !activePillHover?.isPrincipal;
                     const isSelfDragged =
                       draggedSubcategory !== null &&
                       !draggedSubcategory.isPrincipal &&
@@ -2658,6 +2721,9 @@ export function DesktopWorkspace() {
                       <button
                         key={cat}
                         type="button"
+                        data-drop-field={cat !== "todos" ? "categoria" : undefined}
+                        data-drop-name={cat !== "todos" ? cat : undefined}
+                        data-drop-principal={cat !== "todos" ? "false" : undefined}
                         draggable={cat !== "todos"}
                         onDragStart={(e) => handleSubcategoryDragStart(e, cat, false)}
                         onDragEnd={handleSubcategoryDragEnd}
@@ -2718,7 +2784,7 @@ export function DesktopWorkspace() {
                       )
                 )}
               >
-                {filteredPersonal.map((shortcut, index) => {
+                {displayedPersonal.map((shortcut, index) => {
                   const brandColor = getToolBrandColor(shortcut);
                   const shortcutKey = index < 9 ? `${index + 1}` : "↵";
                   const cardWidthClass =
@@ -2740,18 +2806,23 @@ export function DesktopWorkspace() {
                       ? "w-20 h-20"
                       : "w-16 h-16 sm:w-18 sm:h-18";
 
+                  const isGridDragging = Boolean(dragSession && !dragSession.isPrincipal);
+                  const isDraggedPlaceholder = Boolean(
+                    isGridDragging && dragSession?.activeId === shortcut.id
+                  );
+                  const isFolderDropTarget = Boolean(
+                    isGridDragging && !dragSession?.settling && dropFolderId === shortcut.id
+                  );
+
                   return (
                     <div
                       key={shortcut.id}
+                      ref={(el) => registerCardEl(false, shortcut.id, el)}
                       data-shortcut-id={shortcut.id}
-                      draggable
-                      onDragStart={(e) => handleShortcutDragStart(e, shortcut)}
-                      onDragEnd={handleShortcutDragEnd}
-                      onDragOver={(e) => handleShortcutCardDragOver(e, shortcut)}
-                      onDragLeave={() => handleShortcutCardDragLeave(shortcut.id)}
-                      onDrop={(e) => handleShortcutCardDrop(e, shortcut)}
+                      onPointerDown={(e) => handleCardPointerDown(e, shortcut)}
+                      onDragStart={(e) => e.preventDefault()}
                       onClick={() => {
-                        if (justDraggedRef.current) return;
+                        if (justDraggedRef.current || gridJustDraggedRef.current) return;
                         if (selectedShortcutIds.size > 0) {
                           setSelectedShortcutIds((prev) => {
                             const next = new Set(prev);
@@ -2765,19 +2836,35 @@ export function DesktopWorkspace() {
                       }}
                       onContextMenu={(e) => handleShortcutContextMenu(e, shortcut)}
                       className={cn(
-                        "group relative flex flex-col items-center text-center p-3 sm:p-4 rounded-2xl cursor-pointer select-none transition-all duration-300 border focus:outline-none",
-                        draggedShortcuts.some((d) => d.id === shortcut.id) && "opacity-45 scale-95",
-                        dragOverShortcutId === shortcut.id &&
-                          (shortcut.tipo === "tab_group"
-                            ? "ring-2 ring-indigo-400 bg-indigo-500/20 scale-105"
-                            : "ring-2 ring-purple-400 bg-purple-500/15"),
-                        selectedShortcutIds.has(shortcut.id)
+                        "group relative flex flex-col items-center text-center p-3 sm:p-4 rounded-2xl cursor-pointer active:cursor-grabbing select-none border focus:outline-none",
+                        isGridDragging
+                          ? "transition-[background-color,border-color,box-shadow,opacity] duration-200"
+                          : "transition-all duration-300",
+                        isDraggedPlaceholder
+                          ? "border-2 border-dashed border-purple-400/55 bg-purple-500/[0.08] shadow-inner"
+                          : isFolderDropTarget
+                          ? "ring-2 ring-indigo-400 border-indigo-400/70 bg-indigo-500/20 shadow-xl shadow-indigo-500/30 scale-105 z-20"
+                          : selectedShortcutIds.has(shortcut.id)
                           ? "bg-cyan-500/15 border-cyan-400/70 ring-2 ring-cyan-400/40 shadow-lg shadow-cyan-500/20"
+                          : isGridDragging
+                          ? "bg-transparent border-transparent"
                           : "bg-transparent border-transparent hover:bg-white/80 dark:hover:bg-white/[0.03] hover:border-slate-300/80 dark:hover:border-white/[0.08] hover:shadow-xl dark:hover:shadow-2xl dark:hover:shadow-black/40",
                         cardWidthClass
                       )}
-                      title={shortcut.descricao || shortcut.nome}
+                      title={isGridDragging ? undefined : shortcut.descricao || shortcut.nome}
                     >
+                      {isFolderDropTarget && (
+                        <div className="pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-full bg-indigo-500 text-white text-[9px] font-bold whitespace-nowrap shadow-lg">
+                          Soltar na pasta
+                        </div>
+                      )}
+
+                      <div
+                        className={cn(
+                          "w-full flex flex-col items-center transition-opacity duration-150",
+                          isDraggedPlaceholder && "opacity-15 pointer-events-none"
+                        )}
+                      >
                       {shortcut.tipo === "tab_group" ? (
                         <button
                           type="button"
@@ -2804,15 +2891,26 @@ export function DesktopWorkspace() {
                         </div>
                       )}
 
-                      <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-20">
-                        <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md bg-slate-200/90 dark:bg-white/10 border border-slate-300 dark:border-white/15 text-[9px] font-mono font-bold text-slate-700 dark:text-slate-300 shadow-xs backdrop-blur-xs">
-                          {shortcutKey}
-                        </span>
-                      </div>
+                      {!isGridDragging && (
+                        <div className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 transition-opacity duration-200 pointer-events-none z-20">
+                          <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-md bg-slate-200/90 dark:bg-white/10 border border-slate-300 dark:border-white/15 text-[9px] font-mono font-bold text-slate-700 dark:text-slate-300 shadow-xs backdrop-blur-xs">
+                            {shortcutKey}
+                          </span>
+                        </div>
+                      )}
 
-                      <div className={cn("relative flex items-center justify-center shrink-0 mb-2.5 transition-transform duration-300 group-hover:-translate-y-1.5", iconOuterClass)}>
+                      <div
+                        className={cn(
+                          "relative flex items-center justify-center shrink-0 mb-2.5 transition-transform duration-300",
+                          !isGridDragging && "group-hover:-translate-y-1.5",
+                          iconOuterClass
+                        )}
+                      >
                         <div
-                          className="absolute inset-1 rounded-full blur-xl opacity-0 group-hover:opacity-50 transition-opacity duration-300 pointer-events-none"
+                          className={cn(
+                            "absolute inset-1 rounded-full blur-xl opacity-0 transition-opacity duration-300 pointer-events-none",
+                            !isGridDragging && "group-hover:opacity-50"
+                          )}
                           style={{ backgroundColor: brandColor }}
                         />
                         <div className={cn("relative z-10 flex items-center justify-center", iconInnerClass)}>
@@ -2828,12 +2926,13 @@ export function DesktopWorkspace() {
                         </div>
                       )}
 
-                      {shortcut.descricao && (
+                      {shortcut.descricao && !isGridDragging && (
                         <div className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-1.5 z-30 w-44 p-2 rounded-xl bg-slate-900/95 dark:bg-slate-950/95 text-white text-[10px] leading-tight text-center border border-white/10 shadow-xl opacity-0 scale-95 group-hover:opacity-100 group-hover:scale-100 transition-all duration-200 backdrop-blur-md">
                           {shortcut.descricao}
                           <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 rotate-45 bg-slate-900 dark:bg-slate-950 border-t border-l border-white/10" />
                         </div>
                       )}
+                      </div>
                     </div>
                   );
                 })}
@@ -4135,9 +4234,125 @@ export function DesktopWorkspace() {
         renderPreviewIcon={renderPreviewIcon}
       />
 
+      {/* Overlay Flutuante do Atalho sendo Arrastado (acompanha o ponteiro a 60fps com inclinação suave) */}
+      {dragSession &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={overlayOuterRef}
+            style={{
+              width: dragSession.cardWidth,
+              willChange: "transform",
+            }}
+            className="pointer-events-none fixed top-0 left-0 z-[100] select-none"
+          >
+            <div
+              ref={overlayInnerRef}
+              className="relative"
+            >
+              {/* Camadas empilhadas quando arrasta múltiplos atalhos selecionados */}
+              {dragSession.movingShortcuts.length > 1 && (
+                <>
+                  <div
+                    className={cn(
+                      "absolute inset-0 rounded-2xl border translate-x-2 translate-y-2 rotate-3 opacity-60",
+                      dragSession.isPrincipal
+                        ? "bg-slate-900/80 border-sky-400/40"
+                        : "bg-slate-900/80 border-purple-400/40"
+                    )}
+                  />
+                  <div
+                    className={cn(
+                      "absolute inset-0 rounded-2xl border -translate-x-1.5 translate-y-1.5 -rotate-2 opacity-75",
+                      dragSession.isPrincipal
+                        ? "bg-slate-900/85 border-sky-400/50"
+                        : "bg-slate-900/85 border-purple-400/50"
+                    )}
+                  />
+                </>
+              )}
+
+              <div
+                className={cn(
+                  "relative flex flex-col items-center text-center p-3 sm:p-4 rounded-2xl border backdrop-blur-xl shadow-2xl",
+                  appearance.backgroundStyle === "clean_light"
+                    ? dragSession.isPrincipal
+                      ? "bg-white/95 border-sky-400/80 ring-2 ring-sky-400/35 shadow-sky-900/20"
+                      : "bg-white/95 border-purple-400/80 ring-2 ring-purple-400/35 shadow-purple-900/20"
+                    : dragSession.isPrincipal
+                    ? "bg-slate-900/92 border-sky-400/70 ring-2 ring-sky-400/40 shadow-sky-950/70"
+                    : "bg-slate-900/92 border-purple-400/70 ring-2 ring-purple-400/40 shadow-purple-950/70"
+                )}
+              >
+                {dragSession.movingShortcuts.length > 1 && (
+                  <span
+                    className={cn(
+                      "absolute -top-2.5 -right-2.5 z-30 min-w-[24px] h-6 px-1.5 rounded-full text-[11px] font-black text-white flex items-center justify-center shadow-lg border border-white/25",
+                      dragSession.isPrincipal ? "bg-sky-500" : "bg-purple-500"
+                    )}
+                  >
+                    {dragSession.movingShortcuts.length}
+                  </span>
+                )}
+
+                <div
+                  className={cn(
+                    "relative flex items-center justify-center shrink-0 mb-2.5",
+                    appearance.shortcutSize === "sm"
+                      ? "w-14 h-14 sm:w-16 sm:h-16"
+                      : appearance.shortcutSize === "lg"
+                      ? "w-24 h-24 sm:w-28 sm:h-28"
+                      : "w-20 h-20 sm:w-22 sm:h-22"
+                  )}
+                >
+                  <div
+                    className="absolute inset-1 rounded-full blur-xl opacity-45 pointer-events-none"
+                    style={{ backgroundColor: getToolBrandColor(dragSession.primaryShortcut) }}
+                  />
+                  <div
+                    className={cn(
+                      "relative z-10 flex items-center justify-center",
+                      appearance.shortcutSize === "sm"
+                        ? "w-12 h-12"
+                        : appearance.shortcutSize === "lg"
+                        ? "w-20 h-20"
+                        : "w-16 h-16 sm:w-18 sm:h-18"
+                    )}
+                  >
+                    {renderIcon(dragSession.primaryShortcut)}
+                  </div>
+                </div>
+
+                {appearance.showShortcutNames && dragSession.primaryShortcut.nome && (
+                  <div className="w-full min-h-[2.5rem] flex items-start justify-center">
+                    <h3
+                      className={cn(
+                        "text-xs sm:text-sm font-semibold break-words w-full text-center tracking-tight leading-snug line-clamp-2",
+                        appearance.backgroundStyle === "clean_light" ? "text-slate-800" : "text-white"
+                      )}
+                    >
+                      {dragSession.primaryShortcut.nome}
+                    </h3>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
       {/* Dica Flutuante durante Arrastar e Soltar (Drag & Drop) */}
-      {(draggedShortcuts.length > 0 || draggedSubcategory) && (
-        <div className="pointer-events-none fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl border border-sky-400/50 bg-slate-900/95 backdrop-blur-md shadow-2xl flex items-center gap-2 text-xs text-sky-200 font-semibold">
+      {((dragSession && !dragSession.settling) || draggedSubcategory) && (
+        <div
+          className={cn(
+            "pointer-events-none fixed bottom-14 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl border bg-slate-900/95 backdrop-blur-md shadow-2xl flex items-center gap-2 text-xs font-semibold transition-colors",
+            dropFolderId !== null
+              ? "border-indigo-400/70 text-indigo-200"
+              : dropPillTarget
+              ? "border-cyan-400/70 text-cyan-200"
+              : "border-sky-400/50 text-sky-200"
+          )}
+        >
           {draggedSubcategory ? (
             <span>
               Arrastando{" "}
@@ -4148,25 +4363,52 @@ export function DesktopWorkspace() {
                 ? "um Setor acima para mover"
                 : "uma Categoria acima para mover"}
             </span>
-          ) : (
+          ) : dragSession && dropPillTarget ? (
             <span>
-              Arrastando{" "}
+              Solte para mover{" "}
               <strong className="text-white">
-                {draggedShortcuts.length === 1
-                  ? `"${draggedShortcuts[0].nome}"`
-                  : `${draggedShortcuts.length} atalhos`}
-              </strong>
-              {" — solte sobre "}
-              {draggedShortcuts[0]?.is_principal
-                ? "um Setor ou Categoria acima para mover"
-                : "uma Categoria ou Subcategoria acima para mover"}
+                {dragSession.movingShortcuts.length === 1
+                  ? `"${dragSession.primaryShortcut.nome}"`
+                  : `${dragSession.movingShortcuts.length} atalhos`}
+              </strong>{" "}
+              para{" "}
+              {dropPillTarget.isPrincipal
+                ? dropPillTarget.field === "grupo"
+                  ? "Setor"
+                  : "Categoria"
+                : dropPillTarget.field === "grupo"
+                ? "Categoria"
+                : "Subcategoria"}{" "}
+              <strong className="text-white">&quot;{dropPillTarget.name}&quot;</strong>
             </span>
-          )}
+          ) : dragSession && dropFolderId !== null ? (
+            <span>
+              Solte para adicionar{" "}
+              <strong className="text-white">
+                {dragSession.movingShortcuts.length === 1
+                  ? `"${dragSession.primaryShortcut.nome}"`
+                  : `${dragSession.movingShortcuts.length} atalhos`}
+              </strong>{" "}
+              dentro da pasta
+            </span>
+          ) : dragSession ? (
+            <span>
+              Reorganizando{" "}
+              <strong className="text-white">
+                {dragSession.movingShortcuts.length === 1
+                  ? `"${dragSession.primaryShortcut.nome}"`
+                  : `${dragSession.movingShortcuts.length} atalhos`}
+              </strong>
+              {" — arraste para o lado para reordenar ou solte sobre um "}
+              {dragSession.isPrincipal ? "Setor/Categoria" : "Categoria/Subcategoria"}
+              {" • Esc para cancelar"}
+            </span>
+          ) : null}
         </div>
       )}
 
       {/* Barra Flutuante de Ação em Lote quando há atalhos selecionados */}
-      {selectedShortcutIds.size > 0 && draggedShortcuts.length === 0 && !draggedSubcategory && (
+      {selectedShortcutIds.size > 0 && !dragSession && !draggedSubcategory && (
         <div className="fixed bottom-14 left-1/2 -translate-x-1/2 z-40 px-4 py-2.5 rounded-2xl border border-cyan-400/40 bg-slate-900/95 backdrop-blur-md shadow-2xl flex items-center gap-3 text-xs text-white">
           <span className="font-bold text-cyan-300">
             {selectedShortcutIds.size} selecionado(s)
