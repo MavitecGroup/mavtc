@@ -945,88 +945,6 @@ export function DesktopWorkspace() {
 
   const currentActiveShortcuts = workspaceView === "principal" ? filteredPrincipal : filteredPersonal;
 
-  const renderActiveFilterChips = (_isPrincipalArea: boolean) => {
-    const chips: Array<{
-      key: string;
-      label: string;
-      value: string;
-      onRemove: () => void;
-      tone: "favorites" | "search";
-    }> = [];
-
-    if (onlyFavorites) {
-      chips.push({
-        key: "favorites",
-        label: "Filtro",
-        value: "Apenas favoritos",
-        onRemove: () => setOnlyFavorites(false),
-        tone: "favorites",
-      });
-    }
-
-    if (search.trim()) {
-      chips.push({
-        key: "search",
-        label: "Busca",
-        value: search.trim(),
-        onRemove: () => setSearch(""),
-        tone: "search",
-      });
-    }
-
-    if (chips.length === 0) return null;
-
-    const getToneClass = (tone: "favorites" | "search") => {
-      if (tone === "favorites") {
-        return "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30";
-      }
-      return "bg-slate-500/15 text-slate-700 dark:text-slate-200 border-slate-400/30";
-    };
-
-    return (
-      <div className="w-full flex flex-wrap items-center gap-1.5 pt-1">
-        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
-          Filtros ativos:
-        </span>
-        {chips.map((chip) => (
-          <span
-            key={chip.key}
-            className={cn(
-              "inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg text-[11px] font-medium border transition-colors",
-              getToneClass(chip.tone)
-            )}
-          >
-            {chip.tone === "favorites" && <Star className="w-3 h-3 fill-current shrink-0" />}
-            {chip.tone === "search" && <Search className="w-3 h-3 shrink-0" />}
-            <span className="opacity-70">{chip.label}:</span>
-            <span className="font-semibold max-w-[160px] truncate">{chip.value}</span>
-            <button
-              type="button"
-              onClick={chip.onRemove}
-              aria-label={`Remover filtro ${chip.label}: ${chip.value}`}
-              title={`Remover filtro ${chip.label}`}
-              className="p-0.5 rounded-md hover:bg-black/10 dark:hover:bg-white/15 transition-colors cursor-pointer"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          </span>
-        ))}
-        {chips.length > 1 && (
-          <button
-            type="button"
-            onClick={() => {
-              setOnlyFavorites(false);
-              setSearch("");
-            }}
-            className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white px-2 py-1 rounded-lg hover:bg-slate-200/60 dark:hover:bg-white/10 transition-colors cursor-pointer"
-          >
-            Limpar tudo
-          </button>
-        )}
-      </div>
-    );
-  };
-
   const renderViewControls = (isPrincipalArea: boolean) => (
     <div className="ml-auto flex items-center gap-1.5">
       <button
@@ -3275,7 +3193,6 @@ export function DesktopWorkspace() {
                 </div>
               )}
 
-              {renderActiveFilterChips(true)}
             </div>
             {viewMode === "list" ? (
               displayedPrincipal.length > 0 && renderShortcutList(displayedPrincipal, true)
@@ -3629,7 +3546,6 @@ export function DesktopWorkspace() {
                 </div>
               )}
 
-              {renderActiveFilterChips(false)}
             </div>
 
             {/* Se houver atalhos cadastrados na Área Pessoal */}
