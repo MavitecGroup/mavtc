@@ -860,6 +860,29 @@ export function DesktopWorkspace() {
     return Array.from(personalCategoryCounts.keys());
   }, [personalCategoryCounts]);
 
+  // Garante que sempre exista um Setor/Categoria (e Categoria/Subcategoria) selecionado quando disponível
+  useEffect(() => {
+    const activeGrupos = workspaceView === "principal" ? principalGrupos : personalGrupos;
+    if (activeGrupos.length > 0) {
+      if (selectedGrupo === "todos" || !activeGrupos.includes(selectedGrupo)) {
+        setSelectedGrupo(activeGrupos[0]);
+      }
+    } else if (selectedGrupo !== "todos") {
+      setSelectedGrupo("todos");
+    }
+  }, [workspaceView, principalGrupos, personalGrupos, selectedGrupo]);
+
+  useEffect(() => {
+    const activeCategories = workspaceView === "principal" ? principalCategories : personalCategories;
+    if (activeCategories.length > 0) {
+      if (selectedCategory === "todos" || !activeCategories.includes(selectedCategory)) {
+        setSelectedCategory(activeCategories[0]);
+      }
+    } else if (selectedCategory !== "todos") {
+      setSelectedCategory("todos");
+    }
+  }, [workspaceView, principalCategories, personalCategories, selectedCategory]);
+
   // Filtragem da Área Principal (favoritos fixados no topo)
   const filteredPrincipal = useMemo(() => {
     return principalShortcuts
@@ -922,34 +945,14 @@ export function DesktopWorkspace() {
 
   const currentActiveShortcuts = workspaceView === "principal" ? filteredPrincipal : filteredPersonal;
 
-  const renderActiveFilterChips = (isPrincipalArea: boolean) => {
+  const renderActiveFilterChips = (_isPrincipalArea: boolean) => {
     const chips: Array<{
       key: string;
       label: string;
       value: string;
       onRemove: () => void;
-      tone: "grupo" | "categoria" | "favorites" | "search";
+      tone: "favorites" | "search";
     }> = [];
-
-    if (selectedGrupo !== "todos") {
-      chips.push({
-        key: "grupo",
-        label: isPrincipalArea ? "Setor" : "Categoria",
-        value: selectedGrupo,
-        onRemove: () => setSelectedGrupo("todos"),
-        tone: "grupo",
-      });
-    }
-
-    if (selectedCategory !== "todos") {
-      chips.push({
-        key: "categoria",
-        label: isPrincipalArea ? "Categoria" : "Subcategoria",
-        value: selectedCategory,
-        onRemove: () => setSelectedCategory("todos"),
-        tone: "categoria",
-      });
-    }
 
     if (onlyFavorites) {
       chips.push({
@@ -973,21 +976,11 @@ export function DesktopWorkspace() {
 
     if (chips.length === 0) return null;
 
-    const getToneClass = (tone: "grupo" | "categoria" | "favorites" | "search") => {
+    const getToneClass = (tone: "favorites" | "search") => {
       if (tone === "favorites") {
         return "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30";
       }
-      if (tone === "search") {
-        return "bg-slate-500/15 text-slate-700 dark:text-slate-200 border-slate-400/30";
-      }
-      if (tone === "grupo") {
-        return isPrincipalArea
-          ? "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30"
-          : "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30";
-      }
-      return isPrincipalArea
-        ? "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30"
-        : "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30";
+      return "bg-slate-500/15 text-slate-700 dark:text-slate-200 border-slate-400/30";
     };
 
     return (
@@ -1006,7 +999,7 @@ export function DesktopWorkspace() {
             {chip.tone === "favorites" && <Star className="w-3 h-3 fill-current shrink-0" />}
             {chip.tone === "search" && <Search className="w-3 h-3 shrink-0" />}
             <span className="opacity-70">{chip.label}:</span>
-            <span className="font-semibold capitalize max-w-[160px] truncate">{chip.value}</span>
+            <span className="font-semibold max-w-[160px] truncate">{chip.value}</span>
             <button
               type="button"
               onClick={chip.onRemove}
@@ -1022,8 +1015,6 @@ export function DesktopWorkspace() {
           <button
             type="button"
             onClick={() => {
-              setSelectedGrupo("todos");
-              setSelectedCategory("todos");
               setOnlyFavorites(false);
               setSearch("");
             }}
@@ -3181,7 +3172,7 @@ export function DesktopWorkspace() {
                         data-drop-name={canEditPrincipal ? grp : undefined}
                         data-drop-principal={canEditPrincipal ? "true" : undefined}
                         onClick={() => {
-                          setSelectedGrupo((prev) => (prev === grp ? "todos" : grp));
+                          setSelectedGrupo(grp);
                           setSelectedCategory("todos");
                         }}
                         onContextMenu={(e) => {
@@ -3245,7 +3236,7 @@ export function DesktopWorkspace() {
                         onDragEnd={handleSubcategoryDragEnd}
                         onClick={() => {
                           if (justDraggedRef.current) return;
-                          setSelectedCategory((prev) => (prev === cat ? "todos" : cat));
+                          setSelectedCategory(cat);
                         }}
                         onDragOver={(e) => handleCategoryDragOver(e, "categoria", cat, true)}
                         onDragLeave={() => handleCategoryDragLeave("categoria", cat, true)}
@@ -3533,7 +3524,7 @@ export function DesktopWorkspace() {
                         data-drop-name={grp}
                         data-drop-principal="false"
                         onClick={() => {
-                          setSelectedGrupo((prev) => (prev === grp ? "todos" : grp));
+                          setSelectedGrupo(grp);
                           setSelectedCategory("todos");
                         }}
                         onContextMenu={(e) => {
@@ -3599,7 +3590,7 @@ export function DesktopWorkspace() {
                         onDragEnd={handleSubcategoryDragEnd}
                         onClick={() => {
                           if (justDraggedRef.current) return;
-                          setSelectedCategory((prev) => (prev === cat ? "todos" : cat));
+                          setSelectedCategory(cat);
                         }}
                         onDragOver={(e) => handleCategoryDragOver(e, "categoria", cat, false)}
                         onDragLeave={() => handleCategoryDragLeave("categoria", cat, false)}
