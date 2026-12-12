@@ -63,6 +63,8 @@ import {
   LayoutGrid,
   List,
   ArrowUpDown,
+  Maximize2,
+  Minimize2,
 } from "lucide-react";
 import { useAuth } from "@/store/AuthContext";
 import { desktopService, type DesktopShortcut } from "@/services/desktopService";
@@ -339,6 +341,22 @@ export function DesktopWorkspace() {
       // ignore storage errors
     }
   }, [sortBy]);
+
+  const [focusMode, setFocusMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem("mavtc_focus_mode_v1") === "true";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("mavtc_focus_mode_v1", String(focusMode));
+    } catch {
+      // ignore storage errors
+    }
+  }, [focusMode]);
   const [isEditing, setIsEditing] = useState(false);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [iconSearch, setIconSearch] = useState("");
@@ -471,6 +489,88 @@ export function DesktopWorkspace() {
 
   // Paleta de Comandos (Ctrl+K / Cmd+K)
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+
+  // Quick Add por colagem de URL (Ctrl+V na área de trabalho) e Esc para sair do Modo Foco
+  useEffect(() => {
+    const onPasteUrl = (e: ClipboardEvent) => {
+      if (
+        isEditing ||
+        catalogModalOpen ||
+        commandPaletteOpen ||
+        chromeImportOpen ||
+        configChoiceOpen ||
+        credentialModal ||
+        openedTabGroup
+      ) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      if (workspaceView === "principal" && !canEditPrincipal) return;
+      const text = e.clipboardData?.getData("text")?.trim() || "";
+      if (!/^https?:\/\/\S+$/i.test(text)) return;
+
+      try {
+        const parsed = new URL(text);
+        const host = parsed.hostname.replace(/^www\./, "");
+        const baseName = host.split(".")[0] || host;
+        const prettyName = baseName.charAt(0).toUpperCase() + baseName.slice(1);
+
+        e.preventDefault();
+        resetForm();
+        setActiveTab(workspaceView);
+        setNovoNome(prettyName);
+        setNovaUrl(text);
+        setNovoIcone(`favicon:${host}`);
+        setNovoGrupo(selectedGrupo !== "todos" ? selectedGrupo : "Geral");
+        setIsCustomGrupo(false);
+        setNovaCategoria(selectedCategory !== "todos" ? selectedCategory : "Geral");
+        setIsCustomCategory(false);
+        setIsEditing(true);
+        toast.info("URL detectada! Revise e salve o novo atalho.");
+      } catch {
+        // URL inválida ignorada
+      }
+    };
+
+    const onEscFocus = (e: KeyboardEvent) => {
+      if (
+        e.key === "Escape" &&
+        focusMode &&
+        !isEditing &&
+        !catalogModalOpen &&
+        !commandPaletteOpen &&
+        !chromeImportOpen &&
+        !configChoiceOpen &&
+        !credentialModal &&
+        !openedTabGroup
+      ) {
+        setFocusMode(false);
+      }
+    };
+
+    window.addEventListener("paste", onPasteUrl);
+    window.addEventListener("keydown", onEscFocus);
+    return () => {
+      window.removeEventListener("paste", onPasteUrl);
+      window.removeEventListener("keydown", onEscFocus);
+    };
+  }, [
+    focusMode,
+    isEditing,
+    catalogModalOpen,
+    commandPaletteOpen,
+    chromeImportOpen,
+    configChoiceOpen,
+    credentialModal,
+    openedTabGroup,
+    workspaceView,
+    canEditPrincipal,
+    selectedGrupo,
+    selectedCategory,
+  ]);
 
   // Favoritos (fixados no topo) persistidos por usuário
   const favStorageKey = `mavtc_favorites_${user?.id || "guest"}`;
@@ -2431,6 +2531,35 @@ export function DesktopWorkspace() {
     const grupoFinal = isCustomGrupo ? (novoGrupo.trim() || "Geral") : novoGrupo;
     const categoriaFinal = isCustomCategory ? (novaCategoria.trim() || "Geral") : novaCategoria;
 
+    // Detecção de URL duplicada na área de destino
+    if (!isTabGroup && effectiveUrl) {
+      const normalizeUrlKey = (raw: string) =>
+        raw
+          .trim()
+          .toLowerCase()
+          .replace(/^https?:\/\//, "")
+          .replace(/^www\./, "")
+          .replace(/\/+$/, "");
+      const targetKey = normalizeUrlKey(effectiveUrl);
+      const targetList =
+        canEditPrincipal && activeTab === "principal" ? principalShortcuts : personalShortcuts;
+      const duplicate = targetList.find(
+        (s) =>
+          s.id !== editingShortcut?.id &&
+          s.tipo !== "tab_group" &&
+          s.url &&
+          normalizeUrlKey(s.url) === targetKey
+      );
+      if (
+        duplicate &&
+        !window.confirm(
+          `Já existe o atalho "${duplicate.nome}" com esta mesma URL nesta área. Deseja salvar mesmo assim?`
+        )
+      ) {
+        return;
+      }
+    }
+
     if (editingShortcut) {
       updateMutation.mutate({
         id: editingShortcut.id,
@@ -2503,6 +2632,7 @@ export function DesktopWorkspace() {
       </div>
 
       {/* 1. Barra Superior do Desktop (Top Bar - Fixa no estilo Dark Glass) */}
+      {!focusMode && (
       <header
         className={cn(
           "relative z-20 w-full px-6 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b backdrop-blur-md transition-colors shrink-0",
@@ -2594,6 +2724,15 @@ export function DesktopWorkspace() {
               <span className="hidden sm:inline">Favoritos</span>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setFocusMode(true)}
+            aria-label="Ativar Modo Foco"
+            title="Modo Foco / Kiosk (oculta barras superior e inferior)"
+            className="p-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-all cursor-pointer shrink-0"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+          </button>
         </div>
 
         {/* Lado Direito: Perfil e Conta */}
@@ -2656,6 +2795,20 @@ export function DesktopWorkspace() {
           )}
         </div>
       </header>
+      )}
+
+      {focusMode && (
+        <button
+          type="button"
+          onClick={() => setFocusMode(false)}
+          aria-label="Sair do Modo Foco"
+          title="Sair do Modo Foco (Esc)"
+          className="fixed bottom-4 right-4 z-40 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/85 hover:bg-slate-800 text-slate-200 border border-white/15 shadow-lg backdrop-blur-md text-xs font-semibold transition-all cursor-pointer"
+        >
+          <Minimize2 className="w-3.5 h-3.5 text-cyan-400" />
+          <span>Sair do Modo Foco</span>
+        </button>
+      )}
 
       {/* Botões Flutuantes Laterais para Transição Deslizante (Slide) */}
       {workspaceView === "principal" && (
@@ -3483,6 +3636,7 @@ export function DesktopWorkspace() {
       </div>
 
       {/* 3. Rodapé Desktop */}
+      {!focusMode && (
       <footer
         data-tour="footer"
         className="relative z-10 w-full px-6 py-2.5 border-t border-cyan-400/15 bg-slate-950/70 backdrop-blur-md flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400 shrink-0"
@@ -3528,6 +3682,7 @@ export function DesktopWorkspace() {
           </button>
         </div>
       </footer>
+      )}
 
       <WorkspaceSettingsModal
         open={configChoiceOpen}
