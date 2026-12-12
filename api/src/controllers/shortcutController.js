@@ -479,6 +479,126 @@ async function refreshFaviconsBatch(req, res) {
   }
 }
 
+async function trackClick(req, res) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'ID inválido' });
+    }
+    await pool.query(
+      `UPDATE desktop_shortcuts
+       SET click_count = COALESCE(click_count, 0) + 1,
+           last_clicked_at = CURRENT_TIMESTAMP
+       WHERE id = $1 AND tenant_id = $2`,
+      [id, req.user.tenantId]
+    );
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('[SHORTCUTS:trackClick]', err);
+    return res.status(500).json({ error: 'Erro ao registrar acesso' });
+  }
+}
+
+async function getAnalytics(req, res) {
+  try {
+    const tenantId = req.user.tenantId;
+    const [topRes, unusedRes, summaryRes] = await Promise.all([
+      pool.query(
+        `SELECT id, nome, url, grupo, categoria, is_principal, COALESCE(click_count, 0) AS click_count, last_clicked_at
+         FROM desktop_shortcuts
+         WHERE tenant_id = $1 AND ativo = TRUE
+         ORDER BY COALESCE(click_count, 0) DESC, id ASC
+         LIMIT 15`,
+        [tenantId]
+      ),
+      pool.query(
+        `SELECT id, nome, url, grupo, categoria
+         FROM desktop_shortcuts
+         WHERE tenant_id = $1 AND ativo = TRUE AND is_principal = TRUE AND COALESCE(click_count, 0) = 0
+         ORDER BY nome ASC
+         LIMIT 20`,
+        [tenantId]
+      ),
+      pool.query(
+        `SELECT
+           COUNT(*)::int AS total_shortcuts,
+           COALESCE(SUM(click_count), 0)::int AS total_clicks,
+           COUNT(*) FILTER (WHERE is_principal = TRUE)::int AS corporate_shortcuts
+         FROM desktop_shortcuts
+         WHERE tenant_id = $1 AND ativo = TRUE`,
+        [tenantId]
+      ),
+    ]);
+
+    return res.json({
+      summary: summaryRes.rows[0] || { total_shortcuts: 0, total_clicks: 0, corporate_shortcuts: 0 },
+      topShortcuts: topRes.rows,
+      unusedCorporate: unusedRes.rows,
+    });
+  } catch (err) {
+    console.error('[SHORTCUTS:getAnalytics]', err);
+    return res.status(500).json({ error: 'Erro ao carregar analytics' });
+  }
+}
+
+async function checkLinkHealth(req, res) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'ID inválido' });
+    }
+    const rowRes = await pool.query(
+      'SELECT url, tipo FROM desktop_shortcuts WHERE id = $1 AND tenant_id = $2',
+      [id, req.user.tenantId]
+    );
+    const row = rowRes.rows[0];
+    if (!row || !row.url) {
+      return res.status(404).json({ error: 'Atalho não encontrado' });
+    }
+    let target = row.url.trim();
+    if (target.startsWith('/')) {
+      return res.json({ ok: true, status: 200, message: 'Rota interna' });
+    }
+    if (!/^https?:\/\//i.test(target)) {
+      target = `https://${target}`;
+    }
+    const parsed = new URL(target);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
+    ) {
+      return res.status(400).json({ error: 'Verificação bloqueada para endereços privados/locais' });
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      let resp = await fetch(parsed.toString(), {
+        method: 'HEAD',
+        redirect: 'follow',
+        signal: controller.signal,
+      });
+      if (resp.status === 405 || resp.status === 403) {
+        resp = await fetch(parsed.toString(), {
+          method: 'GET',
+          redirect: 'follow',
+          signal: controller.signal,
+        });
+      }
+      return res.json({ ok: resp.status < 400, status: resp.status });
+    } finally {
+      clearTimeout(timeout);
+    }
+  } catch (err) {
+    return res.json({ ok: false, status: 0, error: err?.name === 'AbortError' ? 'Timeout (5s)' : 'Falha de conexão' });
+  }
+}
+
 module.exports = {
   getFavicon,
   listShortcuts,
@@ -488,4 +608,7 @@ module.exports = {
   deleteShortcut,
   reorderShortcuts,
   refreshFaviconsBatch,
+  trackClick,
+  getAnalytics,
+  checkLinkHealth,
 };

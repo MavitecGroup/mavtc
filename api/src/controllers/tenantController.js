@@ -88,8 +88,52 @@ async function updateTenant(req, res) {
   }
 }
 
+async function getAnnouncement(req, res) {
+  try {
+    const result = await pool.query(
+      'SELECT announcement_text, announcement_url FROM tenants WHERE id = $1',
+      [req.user.tenantId]
+    );
+    const row = result.rows[0] || {};
+    return res.json({
+      announcement_text: row.announcement_text || '',
+      announcement_url: row.announcement_url || '',
+    });
+  } catch (err) {
+    console.error('[TENANTS:getAnnouncement]', err);
+    return res.status(500).json({ error: 'Erro ao buscar comunicado' });
+  }
+}
+
+async function updateAnnouncement(req, res) {
+  try {
+    const { announcement_text, announcement_url } = req.body;
+    const text = typeof announcement_text === 'string' ? announcement_text.trim() : '';
+    const url = typeof announcement_url === 'string' ? announcement_url.trim() : '';
+    const result = await pool.query(
+      `UPDATE tenants
+       SET announcement_text = $1,
+           announcement_url = $2,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $3
+       RETURNING announcement_text, announcement_url`,
+      [text || null, url || null, req.user.tenantId]
+    );
+    return res.json({
+      success: true,
+      announcement_text: result.rows[0]?.announcement_text || '',
+      announcement_url: result.rows[0]?.announcement_url || '',
+    });
+  } catch (err) {
+    console.error('[TENANTS:updateAnnouncement]', err);
+    return res.status(500).json({ error: 'Erro ao atualizar comunicado' });
+  }
+}
+
 module.exports = {
   listTenants,
   createTenant,
   updateTenant,
+  getAnnouncement,
+  updateAnnouncement,
 };

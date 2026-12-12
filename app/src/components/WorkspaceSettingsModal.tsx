@@ -30,6 +30,8 @@ import {
   FileJson,
   Copy,
   ShieldCheck,
+  BarChart3,
+  Megaphone,
 } from 'lucide-react';
 import { listenExtensionPresence } from '../utils/extensionBridge';
 import { toast } from 'sonner';
@@ -41,6 +43,7 @@ import type {
 import { useTheme } from '../store/ThemeContext';
 import { useAuth } from '../store/AuthContext';
 import { desktopService } from '../services/desktopService';
+import { tenantService } from '../services/tenantService';
 import { authService } from '../services/authService';
 import { api } from '../services/api';
 import { AdaptiveLogo } from './shared/AdaptiveLogo';
@@ -71,7 +74,7 @@ interface WorkspaceSettingsModalProps {
   onRefreshShortcuts: () => Promise<void>;
 }
 
-type SettingsSection = 'shortcuts' | 'appearance' | 'categories' | 'extension' | 'security' | 'access';
+type SettingsSection = 'shortcuts' | 'appearance' | 'categories' | 'extension' | 'security' | 'access' | 'analytics';
 
 export function WorkspaceSettingsModal({
   open,
@@ -110,11 +113,36 @@ export function WorkspaceSettingsModal({
   const [renamingKey, setRenamingKey] = useState<{ field: 'grupo' | 'categoria'; oldVal: string } | null>(null);
   const [renameText, setRenameText] = useState('');
   const [isUpdatingBulk, setIsUpdatingBulk] = useState(false);
+  const [announcementText, setAnnouncementText] = useState('');
+  const [announcementUrl, setAnnouncementUrl] = useState('');
+  const [announcementSaving, setAnnouncementSaving] = useState(false);
+  const [analyticsData, setAnalyticsData] = useState<Awaited<ReturnType<typeof desktopService.getAnalytics>> | null>(null);
+  const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [extStatus, setExtStatus] = useState<{ installed: boolean; authenticated: boolean }>({
     installed: false,
     authenticated: false,
   });
   const logoFileRef = useRef<HTMLInputElement | null>(null);
+
+  React.useEffect(() => {
+    if (!open || section !== 'analytics' || !isAuthenticated) return;
+    let active = true;
+    setAnalyticsLoading(true);
+    Promise.all([tenantService.getAnnouncement(), desktopService.getAnalytics()])
+      .then(([ann, ana]) => {
+        if (!active) return;
+        setAnnouncementText(ann.announcement_text || '');
+        setAnnouncementUrl(ann.announcement_url || '');
+        setAnalyticsData(ana);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setAnalyticsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, section, isAuthenticated]);
 
   React.useEffect(() => {
     if (!open) return;
@@ -360,6 +388,9 @@ export function WorkspaceSettingsModal({
     ...(isAuthenticated ? [{ id: 'security' as const, label: 'Segurança & 2FA', icon: ShieldCheck }] : []),
     ...(isPrincipal && canEditPrincipal
       ? [{ id: 'access' as const, label: 'Usuários & Setores', icon: Shield }]
+      : []),
+    ...(isPrincipal && canEditPrincipal && isAuthenticated
+      ? [{ id: 'analytics' as const, label: 'Comunicado & Analytics', icon: BarChart3 }]
       : []),
   ];
 
@@ -1492,6 +1523,167 @@ export function WorkspaceSettingsModal({
                   Atualizar Senha
                 </button>
               </form>
+            </div>
+          )}
+
+          {/* ABA 7: COMUNICADO & ANALYTICS (ADMIN) */}
+          {section === 'analytics' && isPrincipal && canEditPrincipal && isAuthenticated && (
+            <div className="space-y-6">
+              {/* Banner de Comunicado Global */}
+              <div className="p-4 rounded-2xl bg-white/5 border border-cyan-400/20 space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold text-cyan-300">
+                  <Megaphone className="w-4 h-4" />
+                  <span>Comunicado Global da Empresa</span>
+                </div>
+                <p className="text-[11px] text-slate-400">
+                  Exibe um banner discreto no topo do workspace para todos os colaboradores da empresa. Deixe vazio para remover.
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    value={announcementText}
+                    onChange={(e) => setAnnouncementText(e.target.value)}
+                    placeholder="Ex: Manutenção programada no ERP hoje às 22h"
+                    className="px-3 py-2 rounded-xl bg-slate-950 border border-white/10 text-xs text-white outline-none focus:border-cyan-400"
+                  />
+                  <input
+                    type="url"
+                    value={announcementUrl}
+                    onChange={(e) => setAnnouncementUrl(e.target.value)}
+                    placeholder="Link opcional (https://...)"
+                    className="px-3 py-2 rounded-xl bg-slate-950 border border-white/10 text-xs text-white outline-none focus:border-cyan-400"
+                  />
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={announcementSaving}
+                    onClick={async () => {
+                      setAnnouncementSaving(true);
+                      try {
+                        await tenantService.updateAnnouncement(announcementText, announcementUrl);
+                        toast.success(
+                          announcementText.trim()
+                            ? 'Comunicado publicado para a empresa!'
+                            : 'Comunicado removido!'
+                        );
+                      } catch {
+                        toast.error('Erro ao salvar comunicado.');
+                      } finally {
+                        setAnnouncementSaving(false);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 disabled:opacity-50 text-xs font-bold text-white cursor-pointer"
+                  >
+                    {announcementSaving ? 'Salvando...' : 'Salvar Comunicado'}
+                  </button>
+                  {announcementText && (
+                    <button
+                      type="button"
+                      disabled={announcementSaving}
+                      onClick={async () => {
+                        setAnnouncementText('');
+                        setAnnouncementUrl('');
+                        setAnnouncementSaving(true);
+                        try {
+                          await tenantService.updateAnnouncement('', '');
+                          toast.success('Comunicado removido!');
+                        } finally {
+                          setAnnouncementSaving(false);
+                        }
+                      }}
+                      className="px-3 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-slate-300 cursor-pointer"
+                    >
+                      Limpar
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Analytics de Uso */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 text-xs font-bold text-slate-200">
+                  <BarChart3 className="w-4 h-4 text-sky-400" />
+                  <span>Analytics de Uso dos Atalhos</span>
+                </div>
+
+                {analyticsLoading ? (
+                  <div className="py-8 text-center text-xs text-slate-400">Carregando métricas...</div>
+                ) : analyticsData ? (
+                  <>
+                    <div className="grid grid-cols-3 gap-3">
+                      <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                        <div className="text-[10px] uppercase font-bold text-slate-400">Total de Acessos</div>
+                        <div className="text-xl font-black text-sky-300 mt-1">
+                          {analyticsData.summary.total_clicks}
+                        </div>
+                      </div>
+                      <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                        <div className="text-[10px] uppercase font-bold text-slate-400">Atalhos Ativos</div>
+                        <div className="text-xl font-black text-white mt-1">
+                          {analyticsData.summary.total_shortcuts}
+                        </div>
+                      </div>
+                      <div className="p-3.5 rounded-2xl bg-white/5 border border-white/10">
+                        <div className="text-[10px] uppercase font-bold text-slate-400">Corporativos</div>
+                        <div className="text-xl font-black text-emerald-300 mt-1">
+                          {analyticsData.summary.corporate_shortcuts}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-2">
+                        <div className="text-xs font-bold text-white">Mais Acessados</div>
+                        <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                          {analyticsData.topShortcuts.length === 0 ? (
+                            <p className="text-[11px] text-slate-500">Nenhum acesso registrado ainda.</p>
+                          ) : (
+                            analyticsData.topShortcuts.map((item) => (
+                              <div
+                                key={item.id}
+                                className="flex items-center justify-between text-xs py-1 border-b border-white/5 last:border-0"
+                              >
+                                <span className="truncate text-slate-200 pr-2">{item.nome}</span>
+                                <span className="font-mono font-bold text-sky-300 shrink-0">
+                                  {item.click_count}
+                                </span>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-2">
+                        <div className="text-xs font-bold text-amber-300">
+                          Corporativos Sem Acessos ({analyticsData.unusedCorporate.length})
+                        </div>
+                        <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+                          {analyticsData.unusedCorporate.length === 0 ? (
+                            <p className="text-[11px] text-slate-500">Todos os apps corporativos já foram acessados.</p>
+                          ) : (
+                            analyticsData.unusedCorporate.map((item) => (
+                              <div
+                                key={item.id}
+                                className="flex items-center justify-between text-xs py-1 border-b border-white/5 last:border-0"
+                              >
+                                <span className="truncate text-slate-300 pr-2">{item.nome}</span>
+                                <span className="text-[10px] text-slate-500 shrink-0">
+                                  {item.grupo} / {item.categoria}
+                                </span>
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <div className="py-6 text-center text-xs text-slate-500">
+                    Não foi possível carregar os dados de analytics.
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>

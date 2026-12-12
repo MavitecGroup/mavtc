@@ -34,6 +34,8 @@ async function initDb(pool) {
       ALTER TABLE tenants ADD COLUMN IF NOT EXISTS asaas_customer_id VARCHAR(64);
       ALTER TABLE tenants ADD COLUMN IF NOT EXISTS asaas_payment_id VARCHAR(64);
       ALTER TABLE tenants ADD COLUMN IF NOT EXISTS asaas_payment_url TEXT;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS announcement_text TEXT;
+      ALTER TABLE tenants ADD COLUMN IF NOT EXISTS announcement_url TEXT;
     `);
 
     // 3. Tabela de Perfis & Permissões (RBAC)
@@ -103,6 +105,8 @@ async function initDb(pool) {
       );
       ALTER TABLE desktop_shortcuts ADD COLUMN IF NOT EXISTS grupo VARCHAR(64) DEFAULT 'Geral';
       ALTER TABLE desktop_shortcuts ADD COLUMN IF NOT EXISTS urls JSONB DEFAULT '[]';
+      ALTER TABLE desktop_shortcuts ADD COLUMN IF NOT EXISTS click_count INTEGER DEFAULT 0;
+      ALTER TABLE desktop_shortcuts ADD COLUMN IF NOT EXISTS last_clicked_at TIMESTAMPTZ;
       CREATE INDEX IF NOT EXISTS idx_shortcuts_tenant ON desktop_shortcuts(tenant_id);
       CREATE INDEX IF NOT EXISTS idx_shortcuts_user ON desktop_shortcuts(user_id);
       CREATE INDEX IF NOT EXISTS idx_shortcuts_principal ON desktop_shortcuts(is_principal);

@@ -235,4 +235,41 @@ export const desktopService = {
     localStorage.removeItem(LOCAL_STORAGE_KEY);
     return total;
   },
+
+  async trackClick(id: number): Promise<void> {
+    try {
+      await api.post(`/shortcuts/${id}/click`);
+    } catch {
+      // silent telemetry failure
+    }
+  },
+
+  async getAnalytics(): Promise<{
+    summary: { total_shortcuts: number; total_clicks: number; corporate_shortcuts: number };
+    topShortcuts: Array<{
+      id: number;
+      nome: string;
+      url: string;
+      grupo: string;
+      categoria: string;
+      is_principal: boolean;
+      click_count: number;
+      last_clicked_at: string | null;
+    }>;
+    unusedCorporate: Array<{
+      id: number;
+      nome: string;
+      url: string;
+      grupo: string;
+      categoria: string;
+    }>;
+  }> {
+    const res = await api.get('/shortcuts/analytics');
+    return res.data;
+  },
+
+  async checkLinkHealth(id: number): Promise<{ ok: boolean; status: number; error?: string; message?: string }> {
+    const res = await api.post(`/shortcuts/${id}/check-health`);
+    return res.data;
+  },
 };

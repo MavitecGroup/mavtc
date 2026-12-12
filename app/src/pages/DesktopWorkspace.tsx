@@ -68,6 +68,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/store/AuthContext";
 import { desktopService, type DesktopShortcut } from "@/services/desktopService";
+import { tenantService } from "@/services/tenantService";
 import { ChromeImportModal } from "@/components/ChromeImportModal";
 import { WorkspaceTour } from "@/components/WorkspaceTour";
 import { WorkspaceSettingsModal } from "@/components/WorkspaceSettingsModal";
@@ -2266,7 +2267,25 @@ export function DesktopWorkspace() {
     }
   };
 
+  const [dismissedAnnouncement, setDismissedAnnouncement] = useState<string>(() => {
+    try {
+      return localStorage.getItem("mavtc_dismissed_announcement_v1") || "";
+    } catch {
+      return "";
+    }
+  });
+
+  const { data: announcementData } = useQuery({
+    queryKey: ["tenant-announcement", user?.tenantId],
+    queryFn: () => tenantService.getAnnouncement(),
+    enabled: isAuthenticated,
+    staleTime: 60_000,
+  });
+
   const handleLaunch = async (shortcut: DesktopShortcut) => {
+    if (isAuthenticated && shortcut.id > 0) {
+      desktopService.trackClick(shortcut.id);
+    }
     setRecentIds((prev) => {
       const next = [shortcut.id, ...prev.filter((id) => id !== shortcut.id)].slice(0, 12);
       try {
@@ -2931,6 +2950,42 @@ export function DesktopWorkspace() {
         </div>
       </header>
       )}
+
+      {/* Banner global de comunicados do Tenant */}
+      {!focusMode &&
+        announcementData?.announcement_text &&
+        dismissedAnnouncement !== announcementData.announcement_text && (
+          <div className="relative z-10 w-full px-6 py-2 bg-gradient-to-r from-sky-500/15 via-cyan-500/15 to-indigo-500/15 border-b border-cyan-400/25 backdrop-blur-md flex items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 min-w-0 text-slate-800 dark:text-slate-100">
+              <Bell className="w-3.5 h-3.5 text-cyan-500 dark:text-cyan-400 shrink-0" />
+              <span className="truncate font-medium">{announcementData.announcement_text}</span>
+              {announcementData.announcement_url && (
+                <a
+                  href={announcementData.announcement_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-sky-600 dark:text-cyan-300 font-bold hover:underline shrink-0"
+                >
+                  <span>Saiba mais</span>
+                  <ExternalLink className="w-3 h-3" />
+                </a>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDismissedAnnouncement(announcementData.announcement_text);
+                try {
+                  localStorage.setItem("mavtc_dismissed_announcement_v1", announcementData.announcement_text);
+                } catch {}
+              }}
+              aria-label="Dispensar comunicado"
+              className="p-1 rounded-lg text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
       {focusMode && (
         <button
@@ -4953,6 +5008,34 @@ export function DesktopWorkspace() {
               >
                 <Folder className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
                 <span>Mover para...</span>
+              </button>
+            )}
+
+            {contextMenu.shortcut.tipo !== "tab_group" && contextMenu.shortcut.url && isAuthenticated && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = contextMenu.shortcut;
+                  setContextMenu(null);
+                  const tid = toast.loading(`Verificando ${target.nome}...`);
+                  try {
+                    const res = await desktopService.checkLinkHealth(target.id);
+                    if (res.ok) {
+                      toast.success(`${target.nome} está online (HTTP ${res.status})`, { id: tid });
+                    } else {
+                      toast.error(
+                        `${target.nome} indisponível (${res.error || `HTTP ${res.status}`})`,
+                        { id: tid }
+                      );
+                    }
+                  } catch {
+                    toast.error("Não foi possível verificar o link.", { id: tid });
+                  }
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-200 hover:text-emerald-300 hover:bg-emerald-500/15 transition-colors cursor-pointer text-left"
+              >
+                <Activity className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <span>Verificar link</span>
               </button>
             )}
 
