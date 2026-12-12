@@ -349,6 +349,23 @@ export function DesktopWorkspace() {
       return false;
     }
   });
+  const scratchpadKey = `mavtc_scratchpad_${user?.id || "guest"}`;
+  const [scratchpadOpen, setScratchpadOpen] = useState(false);
+  const [scratchpadText, setScratchpadText] = useState<string>(() => {
+    try {
+      return localStorage.getItem(scratchpadKey) || "";
+    } catch {
+      return "";
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(scratchpadKey, scratchpadText);
+    } catch {
+      // ignore storage errors
+    }
+  }, [scratchpadKey, scratchpadText]);
 
   useEffect(() => {
     try {
@@ -2789,6 +2806,20 @@ export function DesktopWorkspace() {
           )}
           <button
             type="button"
+            onClick={() => setScratchpadOpen((v) => !v)}
+            aria-label="Abrir Notas Rápidas"
+            title="Notas Rápidas (Scratchpad)"
+            className={cn(
+              "p-2 rounded-xl border transition-all cursor-pointer shrink-0",
+              scratchpadOpen
+                ? "bg-amber-500/20 border-amber-400/50 text-amber-300"
+                : "border-white/10 bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white"
+            )}
+          >
+            <FileText className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
             onClick={() => setFocusMode(true)}
             aria-label="Ativar Modo Foco"
             title="Modo Foco / Kiosk (oculta barras superior e inferior)"
@@ -4887,6 +4918,44 @@ export function DesktopWorkspace() {
               </div>
             )}
 
+            {(!contextMenu.shortcut.is_principal || canEditPrincipal) && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const target = contextMenu.shortcut;
+                  setContextMenu(null);
+                  const nextGrupo = window.prompt(
+                    target.is_principal ? "Mover para qual Setor?" : "Mover para qual Categoria?",
+                    target.grupo || "Geral"
+                  );
+                  if (nextGrupo === null) return;
+                  const nextCat = window.prompt(
+                    target.is_principal ? "Mover para qual Categoria?" : "Mover para qual Subcategoria?",
+                    target.categoria || "Geral"
+                  );
+                  if (nextCat === null) return;
+                  try {
+                    await desktopService.updateShortcut(
+                      target.id,
+                      {
+                        grupo: nextGrupo.trim() || "Geral",
+                        categoria: nextCat.trim() || "Geral",
+                      },
+                      isAuthenticated
+                    );
+                    await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
+                    toast.success(`"${target.nome}" movido com sucesso!`);
+                  } catch {
+                    toast.error("Erro ao mover atalho.");
+                  }
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-200 hover:text-indigo-300 hover:bg-indigo-500/15 transition-colors cursor-pointer text-left"
+              >
+                <Folder className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                <span>Mover para...</span>
+              </button>
+            )}
+
             {/* Clonar para Área Pessoal */}
             <button
               type="button"
@@ -4940,6 +5009,45 @@ export function DesktopWorkspace() {
       />
 
       <WorkspaceTour open={tourOpen} onClose={() => setTourOpen(false)} />
+
+      {/* Widget Flutuante de Notas Rápidas (Scratchpad) */}
+      {scratchpadOpen && (
+        <div className="fixed bottom-14 left-5 z-40 w-80 max-w-[calc(100vw-40px)] rounded-2xl bg-slate-900/95 border border-amber-400/30 shadow-2xl shadow-black/70 backdrop-blur-xl overflow-hidden animate-in fade-in slide-in-from-bottom-2 duration-150">
+          <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between bg-amber-500/10">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+              <FileText className="w-3.5 h-3.5" />
+              <span>Notas Rápidas</span>
+            </div>
+            <div className="flex items-center gap-1">
+              {scratchpadText && (
+                <button
+                  type="button"
+                  onClick={() => setScratchpadText("")}
+                  title="Limpar notas"
+                  className="px-2 py-0.5 rounded-md text-[10px] font-semibold text-slate-400 hover:text-rose-300 hover:bg-rose-500/15 cursor-pointer"
+                >
+                  Limpar
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setScratchpadOpen(false)}
+                aria-label="Fechar Notas Rápidas"
+                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+          <textarea
+            value={scratchpadText}
+            onChange={(e) => setScratchpadText(e.target.value)}
+            placeholder="Anote links, lembretes ou rascunhos rápidos... (salvo automaticamente)"
+            rows={6}
+            className="w-full p-3 bg-transparent text-xs text-slate-100 placeholder:text-slate-500 outline-none resize-y min-h-[120px]"
+          />
+        </div>
+      )}
 
       {/* Retângulo de Seleção por Arrastar (Marquee estilo Windows) */}
       {selectionBox && (

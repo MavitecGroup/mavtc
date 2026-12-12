@@ -29,6 +29,34 @@ interface ShortcutCredentialModalProps {
   onClose: () => void;
 }
 
+function evaluatePasswordStrength(pw: string): {
+  score: 0 | 1 | 2 | 3 | 4;
+  label: string;
+  barClass: string;
+  textClass: string;
+} {
+  if (!pw) {
+    return { score: 0, label: '', barClass: 'bg-slate-700', textClass: 'text-slate-400' };
+  }
+  let points = 0;
+  if (pw.length >= 8) points++;
+  if (pw.length >= 12) points++;
+  if (/[A-Z]/.test(pw) && /[a-z]/.test(pw)) points++;
+  if (/\d/.test(pw)) points++;
+  if (/[^A-Za-z0-9]/.test(pw)) points++;
+
+  if (points <= 2) {
+    return { score: 1, label: 'Fraca', barClass: 'bg-rose-500', textClass: 'text-rose-400' };
+  }
+  if (points === 3) {
+    return { score: 2, label: 'Média', barClass: 'bg-amber-500', textClass: 'text-amber-400' };
+  }
+  if (points === 4) {
+    return { score: 3, label: 'Forte', barClass: 'bg-sky-500', textClass: 'text-sky-400' };
+  }
+  return { score: 4, label: 'Excelente', barClass: 'bg-emerald-500', textClass: 'text-emerald-400' };
+}
+
 function generateStrongPassword(length = 16): string {
   const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
   const lower = 'abcdefghijkmnopqrstuvwxyz';
@@ -601,6 +629,34 @@ export function ShortcutCredentialModal({
                         )}
                       </div>
                     </div>
+                    {password && (() => {
+                      const strength = evaluatePasswordStrength(password);
+                      return (
+                        <div className="pt-1 space-y-1">
+                          <div className="grid grid-cols-4 gap-1">
+                            {[1, 2, 3, 4].map((step) => (
+                              <div
+                                key={step}
+                                className={cn(
+                                  'h-1 rounded-full transition-colors',
+                                  step <= strength.score ? strength.barClass : 'bg-slate-800'
+                                )}
+                              />
+                            ))}
+                          </div>
+                          <div className="flex items-center justify-between text-[10px]">
+                            <span className={cn('font-semibold', strength.textClass)}>
+                              Força da senha: {strength.label}
+                            </span>
+                            {strength.score <= 2 && (
+                              <span className="text-slate-500">
+                                Use 12+ caracteres, números e símbolos
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Código 2FA (TOTP) ao vivo ou configuração da chave secreta */}
