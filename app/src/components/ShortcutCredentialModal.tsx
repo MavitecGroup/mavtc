@@ -172,14 +172,27 @@ export function ShortcutCredentialModal({
     await navigator.clipboard.writeText(value);
     setCopiedField(field);
     setTimeout(() => setCopiedField(null), 1800);
+    if (field === 'password' || field === 'totp') {
+      const copiedSecret = value;
+      window.setTimeout(async () => {
+        try {
+          const current = await navigator.clipboard.readText();
+          if (current === copiedSecret) {
+            await navigator.clipboard.writeText('');
+          }
+        } catch {
+          // Permissão de leitura do clipboard pode não estar disponível
+        }
+      }, 30_000);
+    }
     toast.success(
       field === 'login'
         ? 'Login copiado!'
         : field === 'extraCode'
           ? 'Código copiado!'
           : field === 'totp'
-            ? `Código 2FA (${value}) copiado!`
-            : 'Senha copiada para a área de transferência!'
+            ? `Código 2FA (${value}) copiado! (limpeza automática em 30s)`
+            : 'Senha copiada! (limpeza automática em 30s)'
     );
     if (field === 'login' || field === 'password') {
       await credentialService.logCopy({

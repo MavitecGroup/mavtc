@@ -11,6 +11,8 @@ import {
   X,
   Command,
   ShieldCheck,
+  Plus,
+  Clock,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { DesktopShortcut } from '../types';
@@ -27,6 +29,10 @@ interface CommandPaletteModalProps {
   onSwitchWorkspace: (view: 'principal' | 'pessoal') => void;
   onToggleFavorite: (id: number) => void;
   renderPreviewIcon: (icone: string) => React.ReactNode;
+  recentIds?: number[];
+  onlyFavorites?: boolean;
+  onToggleOnlyFavorites?: () => void;
+  onCreateShortcut?: () => void;
 }
 
 export function CommandPaletteModal({
@@ -40,6 +46,10 @@ export function CommandPaletteModal({
   onSwitchWorkspace,
   onToggleFavorite,
   renderPreviewIcon,
+  recentIds = [],
+  onlyFavorites = false,
+  onToggleOnlyFavorites,
+  onCreateShortcut,
 }: CommandPaletteModalProps) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -53,15 +63,21 @@ export function CommandPaletteModal({
     }
   }, [open]);
 
+  const recentSet = useMemo(() => new Set(recentIds), [recentIds]);
+
   const allShortcuts = useMemo(() => {
     const merged = [...personalShortcuts, ...principalShortcuts];
+    const recentOrder = new Map(recentIds.map((id, i) => [id, i]));
     return merged.sort((a, b) => {
+      const aRec = recentOrder.has(a.id) ? recentOrder.get(a.id)! : Infinity;
+      const bRec = recentOrder.has(b.id) ? recentOrder.get(b.id)! : Infinity;
+      if (aRec !== bRec) return aRec - bRec;
       const aFav = favoriteIds.has(a.id) ? 1 : 0;
       const bFav = favoriteIds.has(b.id) ? 1 : 0;
       if (aFav !== bFav) return bFav - aFav;
       return (a.nome || '').localeCompare(b.nome || '');
     });
-  }, [principalShortcuts, personalShortcuts, favoriteIds]);
+  }, [principalShortcuts, personalShortcuts, favoriteIds, recentIds]);
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -130,6 +146,19 @@ export function CommandPaletteModal({
         return;
       }
       await navigator.clipboard.writeText(value);
+      if (field === 'password' || field === 'totp') {
+        const copiedSecret = value;
+        window.setTimeout(async () => {
+          try {
+            const current = await navigator.clipboard.readText();
+            if (current === copiedSecret) {
+              await navigator.clipboard.writeText('');
+            }
+          } catch {
+            // Clipboard read permission may be unavailable
+          }
+        }, 30_000);
+      }
       if (field === 'login' || field === 'password') {
         credentialService.logCopy({ shortcutId: shortcut.id, scope: cred.scope, field });
       }
@@ -137,8 +166,8 @@ export function CommandPaletteModal({
         field === 'login'
           ? `Login de "${shortcut.nome}" copiado!`
           : field === 'password'
-          ? `Senha de "${shortcut.nome}" copiada!`
-          : `Código 2FA (${value}) copiado!`
+          ? `Senha de "${shortcut.nome}" copiada! (limpeza em 30s)`
+          : `Código 2FA (${value}) copiado! (limpeza em 30s)`
       );
     } catch {
       toast.error('Não foi possível acessar a credencial.');
@@ -177,9 +206,9 @@ export function CommandPaletteModal({
           </button>
         </div>
 
-        {/* Atalhos rápidos de navegação */}
-        <div className="px-5 py-2 border-b border-white/5 bg-slate-950/50 flex items-center justify-between gap-2 text-[11px] text-slate-400">
-          <div className="flex items-center gap-2">
+        {/* Atalhos rápidos de navegação e ações */}
+        <div className="px-5 py-2 border-b border-white/5 bg-slate-950/50 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -202,6 +231,36 @@ export function CommandPaletteModal({
               <User className="w-3 h-3" />
               <span>Área Pessoal</span>
             </button>
+            {onToggleOnlyFavorites && (
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleOnlyFavorites();
+                  onClose();
+                }}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                  onlyFavorites
+                    ? 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+                    : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300'
+                }`}
+              >
+                <Star className={`w-3 h-3 ${onlyFavorites ? 'fill-current' : ''}`} />
+                <span>{onlyFavorites ? 'Mostrar todos' : 'Apenas favoritos'}</span>
+              </button>
+            )}
+            {onCreateShortcut && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onCreateShortcut();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 font-semibold cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                <span>Novo atalho</span>
+              </button>
+            )}
           </div>
           <span className="hidden sm:inline-flex items-center gap-1 text-[10px] text-slate-500">
             <Command className="w-3 h-3" /> ↑↓ navegar • Enter abrir
@@ -241,6 +300,12 @@ export function CommandPaletteModal({
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="text-sm font-bold truncate">{s.nome}</span>
+                        {!query.trim() && recentSet.has(s.id) && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 text-[9px] font-bold">
+                            <Clock className="w-2.5 h-2.5" />
+                            Recente
+                          </span>
+                        )}
                         {s.tipo === 'tab_group' && (
                           <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300 text-[9px] font-bold">
                             <Layers className="w-2.5 h-2.5" />

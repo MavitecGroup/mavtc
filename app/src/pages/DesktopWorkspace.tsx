@@ -60,6 +60,9 @@ import {
   Star,
   FolderPlus,
   Command,
+  LayoutGrid,
+  List,
+  ArrowUpDown,
 } from "lucide-react";
 import { useAuth } from "@/store/AuthContext";
 import { desktopService, type DesktopShortcut } from "@/services/desktopService";
@@ -274,8 +277,68 @@ export function DesktopWorkspace() {
 
   const [currentTime, setCurrentTime] = useState(new Date());
   const [search, setSearch] = useState("");
-  const [selectedGrupo, setSelectedGrupo] = useState<string>("todos");
-  const [selectedCategory, setSelectedCategory] = useState<string>("todos");
+  const [selectedGrupo, setSelectedGrupo] = useState<string>(() => {
+    try {
+      return localStorage.getItem("mavtc_last_grupo_v1") || "todos";
+    } catch {
+      return "todos";
+    }
+  });
+  const [selectedCategory, setSelectedCategory] = useState<string>(() => {
+    try {
+      return localStorage.getItem("mavtc_last_category_v1") || "todos";
+    } catch {
+      return "todos";
+    }
+  });
+  const [viewMode, setViewMode] = useState<"grid" | "list">(() => {
+    try {
+      return localStorage.getItem("mavtc_view_mode_v1") === "list" ? "list" : "grid";
+    } catch {
+      return "grid";
+    }
+  });
+  const [sortBy, setSortBy] = useState<"custom" | "az" | "recent">(() => {
+    try {
+      const val = localStorage.getItem("mavtc_sort_by_v1");
+      return val === "az" || val === "recent" ? val : "custom";
+    } catch {
+      return "custom";
+    }
+  });
+  const [recentIds, setRecentIds] = useState<number[]>(() => {
+    try {
+      const raw = localStorage.getItem("mavtc_recent_shortcuts_v1");
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("mavtc_last_grupo_v1", selectedGrupo);
+      localStorage.setItem("mavtc_last_category_v1", selectedCategory);
+    } catch {
+      // ignore storage errors
+    }
+  }, [selectedGrupo, selectedCategory]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("mavtc_view_mode_v1", viewMode);
+    } catch {
+      // ignore storage errors
+    }
+  }, [viewMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("mavtc_sort_by_v1", sortBy);
+    } catch {
+      // ignore storage errors
+    }
+  }, [sortBy]);
   const [isEditing, setIsEditing] = useState(false);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
   const [iconSearch, setIconSearch] = useState("");
@@ -617,7 +680,16 @@ export function DesktopWorkspace() {
     [isModalPrincipal, novoGrupo, principalShortcuts, personalShortcuts]
   );
 
-  // Setores (Área Compartilhada) e Categorias Pai (Área Pessoal)
+  // Setores (Área Compartilhada) e Categorias Pai (Área Pessoal) com contadores
+  const principalGrupoCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    counts.set("todos", principalShortcuts.length);
+    principalShortcuts.forEach((s) => {
+      if (s.grupo) counts.set(s.grupo, (counts.get(s.grupo) || 0) + 1);
+    });
+    return counts;
+  }, [principalShortcuts]);
+
   const principalGrupos = useMemo(() => {
     const set = new Set<string>();
     principalShortcuts.forEach((s) => {
@@ -625,6 +697,15 @@ export function DesktopWorkspace() {
     });
     return ["todos", ...Array.from(set)];
   }, [principalShortcuts]);
+
+  const personalGrupoCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    counts.set("todos", personalShortcuts.length);
+    personalShortcuts.forEach((s) => {
+      if (s.grupo) counts.set(s.grupo, (counts.get(s.grupo) || 0) + 1);
+    });
+    return counts;
+  }, [personalShortcuts]);
 
   const personalGrupos = useMemo(() => {
     const set = new Set<string>();
@@ -635,23 +716,31 @@ export function DesktopWorkspace() {
   }, [personalShortcuts]);
 
   // Categorias / Subcategorias separadas para cada área (filtradas pelo Setor/Categoria Pai selecionado)
-  const principalCategories = useMemo(() => {
-    const set = new Set<string>();
+  const principalCategoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
     principalShortcuts.forEach((s) => {
       if (selectedGrupo !== "todos" && (s.grupo || "Geral") !== selectedGrupo) return;
-      if (s.categoria) set.add(s.categoria);
+      if (s.categoria) counts.set(s.categoria, (counts.get(s.categoria) || 0) + 1);
     });
-    return ["todos", ...Array.from(set)];
+    return counts;
   }, [principalShortcuts, selectedGrupo]);
 
-  const personalCategories = useMemo(() => {
-    const set = new Set<string>();
+  const principalCategories = useMemo(() => {
+    return Array.from(principalCategoryCounts.keys());
+  }, [principalCategoryCounts]);
+
+  const personalCategoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
     personalShortcuts.forEach((s) => {
       if (selectedGrupo !== "todos" && (s.grupo || "Geral") !== selectedGrupo) return;
-      if (s.categoria) set.add(s.categoria);
+      if (s.categoria) counts.set(s.categoria, (counts.get(s.categoria) || 0) + 1);
     });
-    return Array.from(set);
+    return counts;
   }, [personalShortcuts, selectedGrupo]);
+
+  const personalCategories = useMemo(() => {
+    return Array.from(personalCategoryCounts.keys());
+  }, [personalCategoryCounts]);
 
   // Filtragem da Área Principal (favoritos fixados no topo)
   const filteredPrincipal = useMemo(() => {
@@ -715,7 +804,319 @@ export function DesktopWorkspace() {
 
   const currentActiveShortcuts = workspaceView === "principal" ? filteredPrincipal : filteredPersonal;
 
-  // Catálogo Global carregado sob demanda (code-splitting)
+  const renderActiveFilterChips = (isPrincipalArea: boolean) => {
+    const chips: Array<{
+      key: string;
+      label: string;
+      value: string;
+      onRemove: () => void;
+      tone: "grupo" | "categoria" | "favorites" | "search";
+    }> = [];
+
+    if (selectedGrupo !== "todos") {
+      chips.push({
+        key: "grupo",
+        label: isPrincipalArea ? "Setor" : "Categoria",
+        value: selectedGrupo,
+        onRemove: () => setSelectedGrupo("todos"),
+        tone: "grupo",
+      });
+    }
+
+    if (selectedCategory !== "todos") {
+      chips.push({
+        key: "categoria",
+        label: isPrincipalArea ? "Categoria" : "Subcategoria",
+        value: selectedCategory,
+        onRemove: () => setSelectedCategory("todos"),
+        tone: "categoria",
+      });
+    }
+
+    if (onlyFavorites) {
+      chips.push({
+        key: "favorites",
+        label: "Filtro",
+        value: "Apenas favoritos",
+        onRemove: () => setOnlyFavorites(false),
+        tone: "favorites",
+      });
+    }
+
+    if (search.trim()) {
+      chips.push({
+        key: "search",
+        label: "Busca",
+        value: search.trim(),
+        onRemove: () => setSearch(""),
+        tone: "search",
+      });
+    }
+
+    if (chips.length === 0) return null;
+
+    const getToneClass = (tone: "grupo" | "categoria" | "favorites" | "search") => {
+      if (tone === "favorites") {
+        return "bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30";
+      }
+      if (tone === "search") {
+        return "bg-slate-500/15 text-slate-700 dark:text-slate-200 border-slate-400/30";
+      }
+      if (tone === "grupo") {
+        return isPrincipalArea
+          ? "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border-cyan-500/30"
+          : "bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30";
+      }
+      return isPrincipalArea
+        ? "bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30"
+        : "bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border-indigo-500/30";
+    };
+
+    return (
+      <div className="w-full flex flex-wrap items-center gap-1.5 pt-1">
+        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+          Filtros ativos:
+        </span>
+        {chips.map((chip) => (
+          <span
+            key={chip.key}
+            className={cn(
+              "inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-lg text-[11px] font-medium border transition-colors",
+              getToneClass(chip.tone)
+            )}
+          >
+            {chip.tone === "favorites" && <Star className="w-3 h-3 fill-current shrink-0" />}
+            {chip.tone === "search" && <Search className="w-3 h-3 shrink-0" />}
+            <span className="opacity-70">{chip.label}:</span>
+            <span className="font-semibold capitalize max-w-[160px] truncate">{chip.value}</span>
+            <button
+              type="button"
+              onClick={chip.onRemove}
+              aria-label={`Remover filtro ${chip.label}: ${chip.value}`}
+              title={`Remover filtro ${chip.label}`}
+              className="p-0.5 rounded-md hover:bg-black/10 dark:hover:bg-white/15 transition-colors cursor-pointer"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          </span>
+        ))}
+        {chips.length > 1 && (
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedGrupo("todos");
+              setSelectedCategory("todos");
+              setOnlyFavorites(false);
+              setSearch("");
+            }}
+            className="text-[11px] font-semibold text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white px-2 py-1 rounded-lg hover:bg-slate-200/60 dark:hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            Limpar tudo
+          </button>
+        )}
+      </div>
+    );
+  };
+
+  const renderViewControls = (isPrincipalArea: boolean) => (
+    <div className="ml-auto flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={() =>
+          setSortBy((prev) => (prev === "custom" ? "az" : prev === "az" ? "recent" : "custom"))
+        }
+        title="Alternar ordenação (Personalizada / A-Z / Recentes)"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl border border-slate-300/60 dark:border-white/10 bg-white/60 dark:bg-white/5 hover:bg-slate-200/70 dark:hover:bg-white/10 text-[11px] font-semibold text-slate-600 dark:text-slate-300 transition-colors cursor-pointer"
+      >
+        <ArrowUpDown className="w-3 h-3" />
+        <span className="hidden sm:inline">
+          {sortBy === "custom" ? "Ordem manual" : sortBy === "az" ? "A-Z" : "Recentes"}
+        </span>
+      </button>
+      <div className="inline-flex items-center p-0.5 rounded-xl border border-slate-300/60 dark:border-white/10 bg-white/60 dark:bg-white/5">
+        <button
+          type="button"
+          onClick={() => setViewMode("grid")}
+          title="Visualização em Grade"
+          className={cn(
+            "p-1 rounded-lg transition-colors cursor-pointer",
+            viewMode === "grid"
+              ? isPrincipalArea
+                ? "bg-sky-500 text-white shadow-xs"
+                : "bg-purple-600 text-white shadow-xs"
+              : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white"
+          )}
+        >
+          <LayoutGrid className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode("list")}
+          title="Visualização em Lista compacta"
+          className={cn(
+            "p-1 rounded-lg transition-colors cursor-pointer",
+            viewMode === "list"
+              ? isPrincipalArea
+                ? "bg-sky-500 text-white shadow-xs"
+                : "bg-purple-600 text-white shadow-xs"
+              : "text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white"
+          )}
+        >
+          <List className="w-3.5 h-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderShortcutList = (shortcuts: DesktopShortcut[], isPrincipalArea: boolean) => (
+    <div className="py-4 max-w-5xl mx-auto space-y-1.5">
+      {shortcuts.map((shortcut, index) => {
+        const domain = extractDomain(shortcut.url);
+        const isFav = favoriteIds.has(shortcut.id);
+        const hasCred = Boolean(shortcut.has_personal_credential || shortcut.has_shared_credential);
+        const canEditThis = !isPrincipalArea || canEditPrincipal;
+        return (
+          <div
+            key={shortcut.id}
+            onClick={() => handleLaunch(shortcut)}
+            onContextMenu={(e) => handleShortcutContextMenu(e, shortcut)}
+            className="group flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl border border-slate-200/70 dark:border-white/10 bg-white/70 dark:bg-white/[0.03] hover:bg-white dark:hover:bg-white/[0.07] hover:border-sky-400/40 transition-all cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 flex items-center justify-center shrink-0 p-1.5">
+                {renderIcon(shortcut)}
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <span className="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">
+                    {shortcut.nome}
+                  </span>
+                  {shortcut.tipo === "tab_group" && (
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 text-[10px] font-bold">
+                      <Layers className="w-2.5 h-2.5" />
+                      {shortcut.urls?.length || 1}
+                    </span>
+                  )}
+                  {hasCred && (
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-cyan-500/15 text-cyan-600 dark:text-cyan-300 text-[10px] font-bold">
+                      <KeyRound className="w-2.5 h-2.5" />
+                      Cofre
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {shortcut.grupo || "Geral"} / {shortcut.categoria || "Geral"}
+                  {domain ? ` • ${domain}` : ""}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {index < 9 && (
+                <span className="hidden md:inline-flex items-center px-1.5 py-0.5 rounded-md bg-slate-200/80 dark:bg-white/10 text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                  Alt+{index + 1}
+                </span>
+              )}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  toggleFavorite(shortcut.id);
+                }}
+                title={isFav ? "Remover dos favoritos" : "Favoritar"}
+                className={cn(
+                  "p-1.5 rounded-lg transition-colors cursor-pointer",
+                  isFav
+                    ? "text-amber-400 hover:bg-amber-500/15"
+                    : "text-slate-400 hover:text-amber-400 hover:bg-slate-200/60 dark:hover:bg-white/10"
+                )}
+              >
+                <Star className={cn("w-3.5 h-3.5", isFav && "fill-current")} />
+              </button>
+              {canEditThis && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleOpenEdit(shortcut);
+                  }}
+                  title="Editar"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-sky-500 hover:bg-slate-200/60 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  const renderFilteredEmptyState = (isPrincipalArea: boolean) => {
+    const canCreateHere = !isPrincipalArea || canEditPrincipal;
+    return (
+      <div className="p-10 text-center bg-white/60 dark:bg-white/5 rounded-3xl border border-dashed border-slate-300 dark:border-white/10 max-w-lg mx-auto space-y-4 my-4">
+        <Search className="w-8 h-8 mx-auto text-slate-400 dark:text-slate-500" />
+        <div className="space-y-1">
+          <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+            Nenhum atalho encontrado com os filtros atuais
+          </p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {search.trim()
+              ? `Sem resultados para "${search.trim()}" nesta área.`
+              : "Tente limpar os filtros ou adicionar um novo atalho aqui."}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setSearch("");
+              setSelectedGrupo("todos");
+              setSelectedCategory("todos");
+              setOnlyFavorites(false);
+            }}
+            className="px-3.5 py-2 rounded-xl bg-slate-200/80 dark:bg-white/10 hover:bg-slate-300 dark:hover:bg-white/15 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+          >
+            Limpar filtros
+          </button>
+          {canCreateHere && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  resetForm();
+                  setActiveTab(isPrincipalArea ? "principal" : "pessoal");
+                  setNovoGrupo(selectedGrupo !== "todos" ? selectedGrupo : "Geral");
+                  setIsCustomGrupo(false);
+                  setNovaCategoria(selectedCategory !== "todos" ? selectedCategory : "Geral");
+                  setIsCustomCategory(false);
+                  setIsEditing(true);
+                }}
+                className={cn(
+                  "px-3.5 py-2 rounded-xl text-xs font-bold text-white transition-colors inline-flex items-center gap-1.5 cursor-pointer",
+                  isPrincipalArea ? "bg-sky-600 hover:bg-sky-500" : "bg-purple-600 hover:bg-purple-500"
+                )}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Criar atalho aqui</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab(isPrincipalArea ? "principal" : "pessoal");
+                  setCatalogModalOpen(true);
+                }}
+                className="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-white/15 hover:bg-slate-200/60 dark:hover:bg-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors cursor-pointer"
+              >
+                Explorar catálogo
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+    );
+  };
   const [presetCatalog, setPresetCatalog] = useState<PresetTool[]>([]);
   const [presetCatalogCategories, setPresetCatalogCategories] = useState<string[]>(["Todos"]);
   useEffect(() => {
@@ -1111,14 +1512,51 @@ export function DesktopWorkspace() {
     onDropToFolder: handleDropShortcutsToFolder,
   });
 
+  const applySortMode = (list: DesktopShortcut[], isPrincipalArea: boolean) => {
+    const ordered = getOrderedShortcuts(list, isPrincipalArea);
+    if (sortBy === "az") {
+      return [...ordered].sort((a, b) => (a.nome || "").localeCompare(b.nome || "", "pt-BR"));
+    }
+    if (sortBy === "recent") {
+      const rank = new Map(recentIds.map((id, i) => [id, i]));
+      return [...ordered].sort((a, b) => {
+        const ra = rank.has(a.id) ? rank.get(a.id)! : Infinity;
+        const rb = rank.has(b.id) ? rank.get(b.id)! : Infinity;
+        return ra - rb;
+      });
+    }
+    return ordered;
+  };
+
   const displayedPrincipal = useMemo(
-    () => getOrderedShortcuts(filteredPrincipal, true),
-    [getOrderedShortcuts, filteredPrincipal]
+    () => applySortMode(filteredPrincipal, true),
+    [getOrderedShortcuts, filteredPrincipal, sortBy, recentIds]
   );
   const displayedPersonal = useMemo(
-    () => getOrderedShortcuts(filteredPersonal, false),
-    [getOrderedShortcuts, filteredPersonal]
+    () => applySortMode(filteredPersonal, false),
+    [getOrderedShortcuts, filteredPersonal, sortBy, recentIds]
   );
+
+  // Atalhos Alt+1..Alt+9 para abrir os primeiros 9 apps da aba ativa
+  useEffect(() => {
+    const onAltNumber = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const num = Number(e.key);
+      if (!Number.isInteger(num) || num < 1 || num > 9) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) {
+        return;
+      }
+      const list = workspaceView === "principal" ? displayedPrincipal : displayedPersonal;
+      const item = list[num - 1];
+      if (item) {
+        e.preventDefault();
+        handleLaunch(item);
+      }
+    };
+    window.addEventListener("keydown", onAltNumber);
+    return () => window.removeEventListener("keydown", onAltNumber);
+  }, [workspaceView, displayedPrincipal, displayedPersonal]);
   const activePillHover = dropPillTarget || dragOverTarget;
 
   // Agrupar atalhos selecionados em lote dentro de uma nova pasta (tab_group)
@@ -1642,17 +2080,85 @@ export function DesktopWorkspace() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: number) => desktopService.deleteShortcut(id, isAuthenticated),
-    onSuccess: () => {
+    mutationFn: async (id: number) => {
+      const target = [...principalShortcuts, ...personalShortcuts].find((s) => s.id === id) || null;
+      await desktopService.deleteShortcut(id, isAuthenticated);
+      return target;
+    },
+    onSuccess: (deleted) => {
       queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
-      toast.success("Atalho removido com sucesso.");
+      if (deleted) {
+        toast.success(`Atalho "${deleted.nome}" removido.`, {
+          duration: 6000,
+          action: {
+            label: "Desfazer",
+            onClick: async () => {
+              try {
+                await desktopService.createShortcut(
+                  {
+                    nome: deleted.nome,
+                    url: deleted.url,
+                    urls: deleted.urls,
+                    icone: deleted.icone,
+                    descricao: deleted.descricao,
+                    grupo: deleted.grupo,
+                    categoria: deleted.categoria,
+                    tipo: deleted.tipo,
+                    is_principal: deleted.is_principal,
+                    ordem: deleted.ordem,
+                  },
+                  isAuthenticated
+                );
+                await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
+                toast.success(`"${deleted.nome}" restaurado!`);
+              } catch {
+                toast.error("Não foi possível restaurar o atalho.");
+              }
+            },
+          },
+        });
+      } else {
+        toast.success("Atalho removido com sucesso.");
+      }
     },
     onError: (err: any) => {
       toast.error(err?.response?.data?.error || "Erro ao remover atalho.");
     },
   });
 
+  const handleCloneToPersonal = async (shortcut: DesktopShortcut) => {
+    try {
+      await desktopService.createShortcut(
+        {
+          nome: shortcut.nome,
+          url: shortcut.url,
+          urls: shortcut.urls,
+          icone: shortcut.icone,
+          descricao: shortcut.descricao,
+          grupo: shortcut.grupo || "Geral",
+          categoria: shortcut.categoria || "Geral",
+          tipo: shortcut.tipo,
+          is_principal: false,
+        },
+        isAuthenticated
+      );
+      await queryClient.invalidateQueries({ queryKey: ["desktop-shortcuts"] });
+      toast.success(`"${shortcut.nome}" clonado para sua Área Pessoal!`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || "Erro ao clonar atalho.");
+    }
+  };
+
   const handleLaunch = async (shortcut: DesktopShortcut) => {
+    setRecentIds((prev) => {
+      const next = [shortcut.id, ...prev.filter((id) => id !== shortcut.id)].slice(0, 12);
+      try {
+        localStorage.setItem("mavtc_recent_shortcuts_v1", JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
     if (shortcut.tipo === "tab_group" && Array.isArray(shortcut.urls) && shortcut.urls.length > 0) {
       const normalizedTabs = shortcut.urls
         .map((item) => {
@@ -2272,6 +2778,7 @@ export function DesktopWorkspace() {
                 <span className="text-xs text-slate-400 dark:text-slate-500 font-normal hidden sm:inline">
                   &bull; {filteredPrincipal.length} {filteredPrincipal.length === 1 ? "módulo ativo" : "módulos ativos"}
                 </span>
+                {renderViewControls(true)}
               </div>
 
               {/* Seletor de Setor + Categoria da Área Compartilhada */}
@@ -2325,20 +2832,23 @@ export function DesktopWorkspace() {
                         )}
                       >
                         {grp}
+                        <span className="ml-1 opacity-60 text-[10px]">
+                          ({principalGrupoCounts.get(grp) ?? 0})
+                        </span>
                       </button>
                     );
                   })}
                 </div>
               )}
 
-              {principalCategories.length > 1 && (
+              {principalCategories.length > 0 && (
                 <div className="w-full flex flex-wrap items-center gap-2 pt-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Categoria:</span>
                   {principalCategories.map((cat) => {
                     const isDraggingPrincipal = Boolean(
                       dragSession && dragSession.isPrincipal && !dragSession.settling
                     );
-                    const canDropHere = isDraggingPrincipal && cat !== "todos" && canEditPrincipal;
+                    const canDropHere = isDraggingPrincipal && canEditPrincipal;
                     const isHovered =
                       activePillHover?.field === "categoria" &&
                       activePillHover?.name === cat &&
@@ -2349,21 +2859,20 @@ export function DesktopWorkspace() {
                       <button
                         key={cat}
                         type="button"
-                        data-drop-field={cat !== "todos" && canEditPrincipal ? "categoria" : undefined}
-                        data-drop-name={cat !== "todos" && canEditPrincipal ? cat : undefined}
-                        data-drop-principal={cat !== "todos" && canEditPrincipal ? "true" : undefined}
-                        draggable={cat !== "todos" && canEditPrincipal}
+                        data-drop-field={canEditPrincipal ? "categoria" : undefined}
+                        data-drop-name={canEditPrincipal ? cat : undefined}
+                        data-drop-principal={canEditPrincipal ? "true" : undefined}
+                        draggable={canEditPrincipal}
                         onDragStart={(e) => handleSubcategoryDragStart(e, cat, true)}
                         onDragEnd={handleSubcategoryDragEnd}
                         onClick={() => {
                           if (justDraggedRef.current) return;
-                          setSelectedCategory(cat);
+                          setSelectedCategory((prev) => (prev === cat ? "todos" : cat));
                         }}
                         onDragOver={(e) => handleCategoryDragOver(e, "categoria", cat, true)}
                         onDragLeave={() => handleCategoryDragLeave("categoria", cat, true)}
                         onDrop={(e) => handleCategoryDrop(e, "categoria", cat, true)}
                         onContextMenu={(e) => {
-                          if (cat === "todos") return;
                           e.preventDefault();
                           e.stopPropagation();
                           setContextMenu(null);
@@ -2385,17 +2894,23 @@ export function DesktopWorkspace() {
                             : "bg-slate-200/70 text-slate-600 hover:text-slate-900 hover:bg-slate-300/80 dark:bg-white/5 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/10",
                           canDropHere && !isHovered && "ring-1 ring-dashed ring-sky-400/60"
                         )}
-                        title={cat !== "todos" && canEditPrincipal ? "Arraste para um Setor acima ou clique direito para renomear/excluir" : undefined}
+                        title={canEditPrincipal ? "Arraste para um Setor acima ou clique direito para renomear/excluir" : undefined}
                       >
                         {cat}
+                        <span className="ml-1 opacity-60 text-[10px]">
+                          ({principalCategoryCounts.get(cat) ?? 0})
+                        </span>
                       </button>
                     );
                   })}
                 </div>
               )}
-            </div>
 
-            {/* Grade de Apps da Área Compartilhada: items-start garante que todos os ícones fiquem na mesma linha horizontal */}
+              {renderActiveFilterChips(true)}
+            </div>
+            {viewMode === "list" ? (
+              displayedPrincipal.length > 0 && renderShortcutList(displayedPrincipal, true)
+            ) : (
             <div
               className={cn(
                 "py-6 max-w-6xl mx-auto",
@@ -2571,6 +3086,7 @@ export function DesktopWorkspace() {
                 );
               })}
             </div>
+            )}
 
             {principalShortcuts.length === 0 ? (
               <div className="py-12 px-6 text-center bg-white/60 dark:bg-white/[0.02] rounded-3xl border border-dashed border-slate-300 dark:border-white/10 max-w-lg mx-auto space-y-4 shadow-sm my-6">
@@ -2599,25 +3115,7 @@ export function DesktopWorkspace() {
                   </button>
                 )}
               </div>
-            ) : filteredPrincipal.length === 0 && (
-              <div className="p-12 text-center bg-white/60 dark:bg-white/5 rounded-2xl border border-dashed border-slate-300 dark:border-white/10 max-w-md mx-auto space-y-3">
-                <Search className="w-8 h-8 mx-auto text-slate-400 dark:text-slate-500" />
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Nenhum módulo encontrado na Área Compartilhada para a busca &quot;{search}&quot;.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearch("");
-                    setSelectedGrupo("todos");
-                    setSelectedCategory("todos");
-                  }}
-                  className="text-xs font-bold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
-                >
-                  Limpar busca
-                </button>
-              </div>
-            )}
+            ) : filteredPrincipal.length === 0 && renderFilteredEmptyState(true)}
             </div>
           </main>
 
@@ -2642,6 +3140,7 @@ export function DesktopWorkspace() {
                 <span className="text-xs text-slate-400 dark:text-slate-500 font-normal hidden sm:inline">
                   &bull; {filteredPersonal.length} {filteredPersonal.length === 1 ? "atalho configurado" : "atalhos configurados"}
                 </span>
+                {renderViewControls(false)}
               </div>
 
               {/* Seletor de Categoria + Subcategoria da Área Pessoal */}
@@ -2695,6 +3194,9 @@ export function DesktopWorkspace() {
                         )}
                       >
                         {grp}
+                        <span className="ml-1 opacity-60 text-[10px]">
+                          ({personalGrupoCounts.get(grp) ?? 0})
+                        </span>
                       </button>
                     );
                   })}
@@ -2759,15 +3261,23 @@ export function DesktopWorkspace() {
                         title="Arraste para uma Categoria acima ou clique direito para renomear/excluir"
                       >
                         {cat}
+                        <span className="ml-1 opacity-60 text-[10px]">
+                          ({personalCategoryCounts.get(cat) ?? 0})
+                        </span>
                       </button>
                     );
                   })}
                 </div>
               )}
+
+              {renderActiveFilterChips(false)}
             </div>
 
             {/* Se houver atalhos cadastrados na Área Pessoal */}
             {personalShortcuts.length > 0 ? (
+              viewMode === "list" ? (
+                displayedPersonal.length > 0 && renderShortcutList(displayedPersonal, false)
+              ) : (
               <div
                 className={cn(
                   "py-6 max-w-6xl mx-auto",
@@ -2936,6 +3446,7 @@ export function DesktopWorkspace() {
                   );
                 })}
               </div>
+              )
             ) : (
               /* Estado Vazio Amigável para Área Pessoal */
               <div className="py-12 px-6 text-center bg-white/60 dark:bg-white/[0.02] rounded-3xl border border-dashed border-slate-300 dark:border-white/10 max-w-lg mx-auto space-y-4 shadow-sm my-6">
@@ -2965,25 +3476,7 @@ export function DesktopWorkspace() {
               </div>
             )}
 
-            {personalShortcuts.length > 0 && filteredPersonal.length === 0 && (
-              <div className="p-12 text-center bg-white/60 dark:bg-white/5 rounded-2xl border border-dashed border-slate-300 dark:border-white/10 max-w-md mx-auto space-y-3">
-                <Search className="w-8 h-8 mx-auto text-slate-400 dark:text-slate-500" />
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Nenhum atalho encontrado na sua Área Pessoal para a busca "{search}".
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearch("");
-                    setSelectedGrupo("todos");
-                    setSelectedCategory("todos");
-                  }}
-                  className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-                >
-                  Limpar busca
-                </button>
-              </div>
-            )}
+            {personalShortcuts.length > 0 && filteredPersonal.length === 0 && renderFilteredEmptyState(false)}
             </div>
           </main>
         </div>
@@ -4153,6 +4646,20 @@ export function DesktopWorkspace() {
               </div>
             )}
 
+            {/* Clonar para Área Pessoal */}
+            <button
+              type="button"
+              onClick={() => {
+                const sc = contextMenu.shortcut;
+                setContextMenu(null);
+                handleCloneToPersonal(sc);
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-200 hover:text-purple-300 hover:bg-purple-500/15 transition-colors cursor-pointer text-left"
+            >
+              <Copy className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+              <span>Clonar para Área Pessoal</span>
+            </button>
+
             {/* Excluir se tiver permissão */}
             {(!contextMenu.shortcut.is_principal || canEditPrincipal) && (
               <button
@@ -4231,6 +4738,14 @@ export function DesktopWorkspace() {
         onSwitchWorkspace={switchToWorkspace}
         onToggleFavorite={toggleFavorite}
         renderPreviewIcon={renderPreviewIcon}
+        recentIds={recentIds}
+        onlyFavorites={onlyFavorites}
+        onToggleOnlyFavorites={() => setOnlyFavorites((prev) => !prev)}
+        onCreateShortcut={() => {
+          resetForm();
+          setActiveTab(workspaceView);
+          setIsEditing(true);
+        }}
       />
 
       {/* Overlay Flutuante do Atalho sendo Arrastado (acompanha o ponteiro a 60fps com inclinação suave) */}
