@@ -44,6 +44,7 @@ import { useTheme } from '../store/ThemeContext';
 import { useAuth } from '../store/AuthContext';
 import { desktopService } from '../services/desktopService';
 import { tenantService } from '../services/tenantService';
+import { credentialService } from '../services/credentialService';
 import { authService } from '../services/authService';
 import { api } from '../services/api';
 import { AdaptiveLogo } from './shared/AdaptiveLogo';
@@ -120,6 +121,9 @@ export function WorkspaceSettingsModal({
   const [suggestionsList, setSuggestionsList] = useState<
     Awaited<ReturnType<typeof desktopService.listSuggestions>>['suggestions']
   >([]);
+  const [globalAuditLogs, setGlobalAuditLogs] = useState<
+    Awaited<ReturnType<typeof credentialService.getAuditLogs>>['logs']
+  >([]);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [extStatus, setExtStatus] = useState<{ installed: boolean; authenticated: boolean }>({
     installed: false,
@@ -135,13 +139,15 @@ export function WorkspaceSettingsModal({
       tenantService.getAnnouncement(),
       desktopService.getAnalytics(),
       desktopService.listSuggestions(),
+      credentialService.getAuditLogs(),
     ])
-      .then(([ann, ana, sug]) => {
+      .then(([ann, ana, sug, aud]) => {
         if (!active) return;
         setAnnouncementText(ann.announcement_text || '');
         setAnnouncementUrl(ann.announcement_url || '');
         setAnalyticsData(ana);
         setSuggestionsList(sug.suggestions || []);
+        setGlobalAuditLogs(aud.logs || []);
       })
       .catch(() => {})
       .finally(() => {
@@ -1746,6 +1752,40 @@ export function WorkspaceSettingsModal({
                             Recusar
                           </button>
                         </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Auditoria Global do Cofre */}
+              <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                <div className="text-xs font-bold text-white flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-cyan-400" />
+                  <span>Auditoria Global do Cofre (Últimos acessos)</span>
+                </div>
+                {globalAuditLogs.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">Nenhum evento de auditoria registrado ainda.</p>
+                ) : (
+                  <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                    {globalAuditLogs.slice(0, 30).map((log) => (
+                      <div
+                        key={log.id}
+                        className="flex items-center justify-between gap-2 text-[11px] py-1.5 border-b border-white/5 last:border-0"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-semibold text-slate-200">{log.actor_name || 'Usuário'}</span>
+                          <span className="text-slate-400"> • {log.action} • </span>
+                          <span className="text-cyan-300">{log.shortcut_name || `#${log.shortcut_id}`}</span>
+                        </div>
+                        <span className="text-[10px] text-slate-500 shrink-0">
+                          {new Date(log.created_at).toLocaleString('pt-BR', {
+                            day: '2-digit',
+                            month: '2-digit',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
                       </div>
                     ))}
                   </div>

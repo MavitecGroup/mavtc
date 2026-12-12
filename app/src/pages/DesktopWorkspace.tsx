@@ -813,7 +813,7 @@ export function DesktopWorkspace() {
     principalShortcuts.forEach((s) => {
       if (s.grupo) set.add(s.grupo);
     });
-    return ["todos", ...Array.from(set)];
+    return Array.from(set);
   }, [principalShortcuts]);
 
   const personalGrupoCounts = useMemo(() => {
@@ -830,7 +830,7 @@ export function DesktopWorkspace() {
     personalShortcuts.forEach((s) => {
       if (s.grupo) set.add(s.grupo);
     });
-    return ["todos", ...Array.from(set)];
+    return Array.from(set);
   }, [personalShortcuts]);
 
   // Categorias / Subcategorias separadas para cada área (filtradas pelo Setor/Categoria Pai selecionado)
@@ -3161,14 +3161,14 @@ export function DesktopWorkspace() {
               </div>
 
               {/* Seletor de Setor + Categoria da Área Compartilhada */}
-              {principalGrupos.length > 1 && (
+              {principalGrupos.length > 0 && (
                 <div className="w-full flex flex-wrap items-center gap-2 pt-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Setor:</span>
                   {principalGrupos.map((grp) => {
                     const isDraggingPrincipal =
                       Boolean(dragSession && dragSession.isPrincipal && !dragSession.settling) ||
                       Boolean(draggedSubcategory?.isPrincipal);
-                    const canDropHere = isDraggingPrincipal && grp !== "todos" && canEditPrincipal;
+                    const canDropHere = isDraggingPrincipal && canEditPrincipal;
                     const isHovered =
                       activePillHover?.field === "grupo" &&
                       activePillHover?.name === grp &&
@@ -3177,15 +3177,14 @@ export function DesktopWorkspace() {
                       <button
                         key={grp}
                         type="button"
-                        data-drop-field={grp !== "todos" && canEditPrincipal ? "grupo" : undefined}
-                        data-drop-name={grp !== "todos" && canEditPrincipal ? grp : undefined}
-                        data-drop-principal={grp !== "todos" && canEditPrincipal ? "true" : undefined}
+                        data-drop-field={canEditPrincipal ? "grupo" : undefined}
+                        data-drop-name={canEditPrincipal ? grp : undefined}
+                        data-drop-principal={canEditPrincipal ? "true" : undefined}
                         onClick={() => {
-                          setSelectedGrupo(grp);
+                          setSelectedGrupo((prev) => (prev === grp ? "todos" : grp));
                           setSelectedCategory("todos");
                         }}
                         onContextMenu={(e) => {
-                          if (grp === "todos") return;
                           e.preventDefault();
                           e.stopPropagation();
                           setContextMenu(null);
@@ -3514,14 +3513,14 @@ export function DesktopWorkspace() {
               </div>
 
               {/* Seletor de Categoria + Subcategoria da Área Pessoal */}
-              {personalGrupos.length > 1 && (
+              {personalGrupos.length > 0 && (
                 <div className="w-full flex flex-wrap items-center gap-2 pt-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Categoria:</span>
                   {personalGrupos.map((grp) => {
                     const isDraggingPersonal =
                       Boolean(dragSession && !dragSession.isPrincipal && !dragSession.settling) ||
                       (draggedSubcategory !== null && !draggedSubcategory.isPrincipal);
-                    const canDropHere = isDraggingPersonal && grp !== "todos";
+                    const canDropHere = isDraggingPersonal;
                     const isHovered =
                       activePillHover?.field === "grupo" &&
                       activePillHover?.name === grp &&
@@ -3530,15 +3529,14 @@ export function DesktopWorkspace() {
                       <button
                         key={grp}
                         type="button"
-                        data-drop-field={grp !== "todos" ? "grupo" : undefined}
-                        data-drop-name={grp !== "todos" ? grp : undefined}
-                        data-drop-principal={grp !== "todos" ? "false" : undefined}
+                        data-drop-field="grupo"
+                        data-drop-name={grp}
+                        data-drop-principal="false"
                         onClick={() => {
-                          setSelectedGrupo(grp);
+                          setSelectedGrupo((prev) => (prev === grp ? "todos" : grp));
                           setSelectedCategory("todos");
                         }}
                         onContextMenu={(e) => {
-                          if (grp === "todos") return;
                           e.preventDefault();
                           e.stopPropagation();
                           setContextMenu(null);
