@@ -110,6 +110,21 @@ async function initDb(pool) {
       CREATE INDEX IF NOT EXISTS idx_shortcuts_tenant ON desktop_shortcuts(tenant_id);
       CREATE INDEX IF NOT EXISTS idx_shortcuts_user ON desktop_shortcuts(user_id);
       CREATE INDEX IF NOT EXISTS idx_shortcuts_principal ON desktop_shortcuts(is_principal);
+
+      CREATE TABLE IF NOT EXISTS shortcut_suggestions (
+        id SERIAL PRIMARY KEY,
+        tenant_id UUID NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+        user_id UUID REFERENCES users(id) ON DELETE SET NULL,
+        user_name VARCHAR(160),
+        nome VARCHAR(128) NOT NULL,
+        url TEXT NOT NULL,
+        descricao TEXT,
+        grupo VARCHAR(64) DEFAULT 'Geral',
+        categoria VARCHAR(64) DEFAULT 'Geral',
+        status VARCHAR(16) NOT NULL DEFAULT 'pending',
+        created_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_suggestions_tenant_status ON shortcut_suggestions(tenant_id, status);
     `);
 
     // 7. Tabela de Credenciais Criptografadas por Atalho (Cofre com Governança)

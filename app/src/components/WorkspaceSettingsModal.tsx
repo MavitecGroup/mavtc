@@ -117,6 +117,9 @@ export function WorkspaceSettingsModal({
   const [announcementUrl, setAnnouncementUrl] = useState('');
   const [announcementSaving, setAnnouncementSaving] = useState(false);
   const [analyticsData, setAnalyticsData] = useState<Awaited<ReturnType<typeof desktopService.getAnalytics>> | null>(null);
+  const [suggestionsList, setSuggestionsList] = useState<
+    Awaited<ReturnType<typeof desktopService.listSuggestions>>['suggestions']
+  >([]);
   const [analyticsLoading, setAnalyticsLoading] = useState(false);
   const [extStatus, setExtStatus] = useState<{ installed: boolean; authenticated: boolean }>({
     installed: false,
@@ -128,12 +131,17 @@ export function WorkspaceSettingsModal({
     if (!open || section !== 'analytics' || !isAuthenticated) return;
     let active = true;
     setAnalyticsLoading(true);
-    Promise.all([tenantService.getAnnouncement(), desktopService.getAnalytics()])
-      .then(([ann, ana]) => {
+    Promise.all([
+      tenantService.getAnnouncement(),
+      desktopService.getAnalytics(),
+      desktopService.listSuggestions(),
+    ])
+      .then(([ann, ana, sug]) => {
         if (!active) return;
         setAnnouncementText(ann.announcement_text || '');
         setAnnouncementUrl(ann.announcement_url || '');
         setAnalyticsData(ana);
+        setSuggestionsList(sug.suggestions || []);
       })
       .catch(() => {})
       .finally(() => {
@@ -1681,6 +1689,65 @@ export function WorkspaceSettingsModal({
                 ) : (
                   <div className="py-6 text-center text-xs text-slate-500">
                     Não foi possível carregar os dados de analytics.
+                  </div>
+                )}
+              </div>
+
+              {/* Fila de Sugestões de Colaboradores */}
+              <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                <div className="text-xs font-bold text-white">
+                  Sugestões de Apps Pendentes ({suggestionsList.length})
+                </div>
+                {suggestionsList.length === 0 ? (
+                  <p className="text-[11px] text-slate-500">Nenhuma sugestão aguardando aprovação.</p>
+                ) : (
+                  <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                    {suggestionsList.map((sug) => (
+                      <div
+                        key={sug.id}
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-950/60 border border-white/10"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white truncate">{sug.nome}</div>
+                          <div className="text-[11px] text-slate-400 truncate">
+                            {sug.url} • {sug.grupo}/{sug.categoria} • por {sug.user_name || 'Colaborador'}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await desktopService.approveSuggestion(sug.id);
+                                setSuggestionsList((prev) => prev.filter((x) => x.id !== sug.id));
+                                await onRefreshShortcuts();
+                                toast.success(`"${sug.nome}" aprovado e adicionado à Área Compartilhada!`);
+                              } catch {
+                                toast.error('Erro ao aprovar sugestão.');
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            Aprovar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await desktopService.rejectSuggestion(sug.id);
+                                setSuggestionsList((prev) => prev.filter((x) => x.id !== sug.id));
+                                toast.info(`Sugestão "${sug.nome}" recusada.`);
+                              } catch {
+                                toast.error('Erro ao recusar sugestão.');
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-[11px] font-semibold cursor-pointer"
+                          >
+                            Recusar
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>

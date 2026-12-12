@@ -599,6 +599,91 @@ async function checkLinkHealth(req, res) {
   }
 }
 
+async function createSuggestion(req, res) {
+  try {
+    const { nome, url, descricao, grupo, categoria } = req.body;
+    if (!nome || !url) {
+      return res.status(400).json({ error: 'Nome e URL são obrigatórios' });
+    }
+    const cleanUrl = url.trim().startsWith('http') || url.trim().startsWith('/') ? url.trim() : `https://${url.trim()}`;
+    const result = await pool.query(
+      `INSERT INTO shortcut_suggestions (tenant_id, user_id, user_name, nome, url, descricao, grupo, categoria)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+       RETURNING *`,
+      [
+        req.user.tenantId,
+        req.user.userId,
+        req.user.name || req.user.email || 'Colaborador',
+        nome.trim().slice(0, 128),
+        cleanUrl,
+        descricao ? descricao.trim() : null,
+        (grupo || 'Geral').trim().slice(0, 64),
+        (categoria || 'Geral').trim().slice(0, 64),
+      ]
+    );
+    return res.status(201).json({ success: true, suggestion: result.rows[0] });
+  } catch (err) {
+    console.error('[SHORTCUTS:createSuggestion]', err);
+    return res.status(500).json({ error: 'Erro ao enviar sugestão' });
+  }
+}
+
+async function listSuggestions(req, res) {
+  try {
+    const result = await pool.query(
+      `SELECT * FROM shortcut_suggestions
+       WHERE tenant_id = $1 AND status = 'pending'
+       ORDER BY created_at DESC`,
+      [req.user.tenantId]
+    );
+    return res.json({ suggestions: result.rows });
+  } catch (err) {
+    console.error('[SHORTCUTS:listSuggestions]', err);
+    return res.status(500).json({ error: 'Erro ao listar sugestões' });
+  }
+}
+
+async function approveSuggestion(req, res) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID inválido' });
+    const sugRes = await pool.query(
+      `SELECT * FROM shortcut_suggestions WHERE id = $1 AND tenant_id = $2 AND status = 'pending'`,
+      [id, req.user.tenantId]
+    );
+    const sug = sugRes.rows[0];
+    if (!sug) return res.status(404).json({ error: 'Sugestão não encontrada' });
+
+    const icone = await resolveFavicon(sug.url).catch(() => 'globe');
+    const created = await pool.query(
+      `INSERT INTO desktop_shortcuts (tenant_id, user_id, nome, descricao, url, tipo, icone, grupo, categoria, is_principal)
+       VALUES ($1, $2, $3, $4, $5, 'external', $6, $7, $8, TRUE)
+       RETURNING *`,
+      [req.user.tenantId, req.user.userId, sug.nome, sug.descricao, sug.url, icone || 'globe', sug.grupo || 'Geral', sug.categoria || 'Geral']
+    );
+    await pool.query(`UPDATE shortcut_suggestions SET status = 'approved' WHERE id = $1`, [id]);
+    return res.json({ success: true, shortcut: created.rows[0] });
+  } catch (err) {
+    console.error('[SHORTCUTS:approveSuggestion]', err);
+    return res.status(500).json({ error: 'Erro ao aprovar sugestão' });
+  }
+}
+
+async function rejectSuggestion(req, res) {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID inválido' });
+    await pool.query(
+      `UPDATE shortcut_suggestions SET status = 'rejected' WHERE id = $1 AND tenant_id = $2`,
+      [id, req.user.tenantId]
+    );
+    return res.json({ success: true });
+  } catch (err) {
+    console.error('[SHORTCUTS:rejectSuggestion]', err);
+    return res.status(500).json({ error: 'Erro ao recusar sugestão' });
+  }
+}
+
 module.exports = {
   getFavicon,
   listShortcuts,
@@ -611,4 +696,8 @@ module.exports = {
   trackClick,
   getAnalytics,
   checkLinkHealth,
+  createSuggestion,
+  listSuggestions,
+  approveSuggestion,
+  rejectSuggestion,
 };

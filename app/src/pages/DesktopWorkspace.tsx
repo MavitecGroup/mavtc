@@ -2282,6 +2282,15 @@ export function DesktopWorkspace() {
     staleTime: 60_000,
   });
 
+  const resolveDynamicUrl = (rawUrl: string) => {
+    if (!user || !rawUrl.includes("{{")) return rawUrl;
+    return rawUrl
+      .replace(/\{\{email\}\}/gi, encodeURIComponent(user.email || ""))
+      .replace(/\{\{name\}\}/gi, encodeURIComponent(user.name || ""))
+      .replace(/\{\{role\}\}/gi, encodeURIComponent(user.role || ""))
+      .replace(/\{\{tenantId\}\}/gi, encodeURIComponent(user.tenantId || ""));
+  };
+
   const handleLaunch = async (shortcut: DesktopShortcut) => {
     if (isAuthenticated && shortcut.id > 0) {
       desktopService.trackClick(shortcut.id);
@@ -2298,7 +2307,7 @@ export function DesktopWorkspace() {
     if (shortcut.tipo === "tab_group" && Array.isArray(shortcut.urls) && shortcut.urls.length > 0) {
       const normalizedTabs = shortcut.urls
         .map((item) => {
-          let u = (item.url || "").trim();
+          let u = resolveDynamicUrl((item.url || "").trim());
           if (!u) return null;
           if (!u.startsWith("/") && !/^https?:\/\//i.test(u)) {
             u = `https://${u}`;
@@ -2340,7 +2349,7 @@ export function DesktopWorkspace() {
     }
 
     if (shortcut.url) {
-      let target = shortcut.url.trim();
+      let target = resolveDynamicUrl(shortcut.url.trim());
       if (target.startsWith("/")) {
         if (shortcut.tipo === "external") {
           window.open(target, "_blank", "noopener,noreferrer");
@@ -3121,6 +3130,33 @@ export function DesktopWorkspace() {
                 <span className="text-xs text-slate-400 dark:text-slate-500 font-normal hidden sm:inline">
                   &bull; {filteredPrincipal.length} {filteredPrincipal.length === 1 ? "módulo ativo" : "módulos ativos"}
                 </span>
+                {!canEditPrincipal && isAuthenticated && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const nome = window.prompt("Nome da ferramenta ou sistema que deseja sugerir:");
+                      if (!nome?.trim()) return;
+                      const url = window.prompt("URL do sistema (ex: https://...):");
+                      if (!url?.trim()) return;
+                      const grupo = window.prompt("Para qual Setor?", selectedGrupo !== "todos" ? selectedGrupo : "Geral");
+                      try {
+                        await desktopService.createSuggestion({
+                          nome: nome.trim(),
+                          url: url.trim(),
+                          grupo: grupo?.trim() || "Geral",
+                          categoria: selectedCategory !== "todos" ? selectedCategory : "Geral",
+                        });
+                        toast.success("Sugestão enviada para aprovação do administrador!");
+                      } catch {
+                        toast.error("Não foi possível enviar a sugestão.");
+                      }
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-sky-400/30 bg-sky-500/10 hover:bg-sky-500/20 text-[11px] font-semibold text-sky-600 dark:text-sky-300 transition-colors cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Sugerir App</span>
+                  </button>
+                )}
                 {renderViewControls(true)}
               </div>
 

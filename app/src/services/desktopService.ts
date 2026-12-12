@@ -272,4 +272,41 @@ export const desktopService = {
     const res = await api.post(`/shortcuts/${id}/check-health`);
     return res.data;
   },
+
+  async createSuggestion(payload: {
+    nome: string;
+    url: string;
+    descricao?: string;
+    grupo?: string;
+    categoria?: string;
+  }): Promise<{ success: boolean }> {
+    const res = await api.post('/shortcuts/suggestions', payload);
+    return res.data;
+  },
+
+  async listSuggestions(): Promise<{
+    suggestions: Array<{
+      id: number;
+      user_name: string | null;
+      nome: string;
+      url: string;
+      descricao: string | null;
+      grupo: string;
+      categoria: string;
+      created_at: string;
+    }>;
+  }> {
+    const res = await api.get('/shortcuts/suggestions');
+    return res.data;
+  },
+
+  async approveSuggestion(id: number): Promise<{ success: boolean }> {
+    const res = await api.post(`/shortcuts/suggestions/${id}/approve`);
+    return res.data;
+  },
+
+  async rejectSuggestion(id: number): Promise<{ success: boolean }> {
+    const res = await api.post(`/shortcuts/suggestions/${id}/reject`);
+    return res.data;
+  },
 };
