@@ -1,0 +1,17 @@
+{
+  "name": "MAVTC - Enterprise App Portal",
+  "short_name": "MAVTC",
+  "description": "Portal corporativo de atalhos, cofres de credenciais e produtividade.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#071530",
+  "theme_color": "#071530",
+  "icons": [
+    {
+      "src": "/assets/mavtc-favicon.png",
+      "sizes": "300x300",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

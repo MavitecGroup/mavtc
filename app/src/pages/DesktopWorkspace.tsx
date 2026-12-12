@@ -2291,7 +2291,13 @@ export function DesktopWorkspace() {
       }
       if (blocked > 0) {
         toast.warning(
-          `O navegador bloqueou ${blocked} aba(s). Libere pop-ups para este site ou instale a Extensão MAVTC.`
+          `O navegador bloqueou ${blocked} aba(s). Libere pop-ups para este site ou instale a Extensão MAVTC.`,
+          {
+            action: {
+              label: "Baixar Extensão",
+              onClick: () => window.open("/downloads/mavtc-extension.zip", "_blank"),
+            },
+          }
         );
       }
       return;
@@ -2589,6 +2595,63 @@ export function DesktopWorkspace() {
     }
   };
 
+  const lastSelectedIdRef = useRef<number | null>(null);
+
+  const handleCardClick = (
+    e: React.MouseEvent,
+    shortcut: DesktopShortcut,
+    list: DesktopShortcut[]
+  ) => {
+    if (justDraggedRef.current || gridJustDraggedRef.current) return;
+    if (e.shiftKey) {
+      e.preventDefault();
+      const anchorId = lastSelectedIdRef.current ?? list[0]?.id ?? shortcut.id;
+      const startIdx = list.findIndex((s) => s.id === anchorId);
+      const endIdx = list.findIndex((s) => s.id === shortcut.id);
+      if (startIdx !== -1 && endIdx !== -1) {
+        const [from, to] = startIdx <= endIdx ? [startIdx, endIdx] : [endIdx, startIdx];
+        setSelectedShortcutIds((prev) => {
+          const next = new Set(prev);
+          for (let i = from; i <= to; i++) {
+            next.add(list[i].id);
+          }
+          return next;
+        });
+      }
+      lastSelectedIdRef.current = shortcut.id;
+      return;
+    }
+    if (selectedShortcutIds.size > 0) {
+      lastSelectedIdRef.current = shortcut.id;
+      setSelectedShortcutIds((prev) => {
+        const next = new Set(prev);
+        if (next.has(shortcut.id)) next.delete(shortcut.id);
+        else next.add(shortcut.id);
+        return next;
+      });
+      return;
+    }
+    lastSelectedIdRef.current = shortcut.id;
+    handleLaunch(shortcut);
+  };
+
+  const handleCardKeyDown = (e: React.KeyboardEvent<HTMLDivElement>, shortcut: DesktopShortcut) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      handleLaunch(shortcut);
+      return;
+    }
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      e.preventDefault();
+      const next = e.currentTarget.nextElementSibling as HTMLElement | null;
+      next?.focus();
+    } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const prev = e.currentTarget.previousElementSibling as HTMLElement | null;
+      prev?.focus();
+    }
+  };
+
   const bgStyleClass =
     appearance.backgroundStyle === "deep_blue"
       ? "bg-gradient-to-br from-[#040b1f] via-[#0a1e47] to-[#082f49] text-slate-100"
@@ -2737,6 +2800,47 @@ export function DesktopWorkspace() {
 
         {/* Lado Direito: Perfil e Conta */}
         <div className="flex items-center gap-2.5">
+          {user && (
+            <button
+              type="button"
+              onClick={() => {
+                if (extensionState.installed && sessionToken) {
+                  syncSessionToExtension({
+                    token: sessionToken,
+                    user: {
+                      id: user.id,
+                      tenantId: user.tenantId,
+                      name: user.name,
+                      email: user.email,
+                      role: user.role,
+                    },
+                  });
+                  toast.success("Sessão sincronizada com a Extensão MAVTC!");
+                } else {
+                  window.open("/downloads/mavtc-extension.zip", "_blank");
+                }
+              }}
+              aria-label={
+                extensionState.installed
+                  ? "Extensão MAVTC conectada (clique para sincronizar)"
+                  : "Extensão MAVTC não detectada (clique para baixar)"
+              }
+              title={
+                extensionState.installed
+                  ? "Extensão MAVTC conectada • Clique para sincronizar"
+                  : "Extensão MAVTC não detectada • Clique para baixar"
+              }
+              className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-[11px] font-medium text-slate-300 transition-colors cursor-pointer"
+            >
+              <span
+                className={cn(
+                  "w-2 h-2 rounded-full",
+                  extensionState.installed ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" : "bg-slate-500"
+                )}
+              />
+              <span>{extensionState.installed ? "Extensão" : "Instalar Ext."}</span>
+            </button>
+          )}
           {user ? (
             <div className="flex items-center gap-2 pl-2 border-l border-white/10">
               {isAdmin && (
@@ -3114,24 +3218,15 @@ export function DesktopWorkspace() {
                     key={shortcut.id}
                     ref={(el) => registerCardEl(true, shortcut.id, el)}
                     data-shortcut-id={shortcut.id}
+                    tabIndex={0}
+                    aria-label={shortcut.nome}
                     onPointerDown={(e) => handleCardPointerDown(e, shortcut)}
                     onDragStart={(e) => e.preventDefault()}
-                    onClick={() => {
-                      if (justDraggedRef.current || gridJustDraggedRef.current) return;
-                      if (selectedShortcutIds.size > 0) {
-                        setSelectedShortcutIds((prev) => {
-                          const next = new Set(prev);
-                          if (next.has(shortcut.id)) next.delete(shortcut.id);
-                          else next.add(shortcut.id);
-                          return next;
-                        });
-                        return;
-                      }
-                      handleLaunch(shortcut);
-                    }}
+                    onKeyDown={(e) => handleCardKeyDown(e, shortcut)}
+                    onClick={(e) => handleCardClick(e, shortcut, displayedPrincipal)}
                     onContextMenu={(e) => handleShortcutContextMenu(e, shortcut)}
                     className={cn(
-                      "group relative flex flex-col items-center text-center p-3 sm:p-4 rounded-2xl select-none border focus:outline-none",
+                      "group relative flex flex-col items-center text-center p-3 sm:p-4 rounded-2xl select-none border focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400",
                       canEditPrincipal ? "cursor-pointer active:cursor-grabbing" : "cursor-pointer",
                       isGridDragging
                         ? "transition-[background-color,border-color,box-shadow,opacity] duration-200"
@@ -3481,24 +3576,15 @@ export function DesktopWorkspace() {
                       key={shortcut.id}
                       ref={(el) => registerCardEl(false, shortcut.id, el)}
                       data-shortcut-id={shortcut.id}
+                      tabIndex={0}
+                      aria-label={shortcut.nome}
                       onPointerDown={(e) => handleCardPointerDown(e, shortcut)}
                       onDragStart={(e) => e.preventDefault()}
-                      onClick={() => {
-                        if (justDraggedRef.current || gridJustDraggedRef.current) return;
-                        if (selectedShortcutIds.size > 0) {
-                          setSelectedShortcutIds((prev) => {
-                            const next = new Set(prev);
-                            if (next.has(shortcut.id)) next.delete(shortcut.id);
-                            else next.add(shortcut.id);
-                            return next;
-                          });
-                          return;
-                        }
-                        handleLaunch(shortcut);
-                      }}
+                      onKeyDown={(e) => handleCardKeyDown(e, shortcut)}
+                      onClick={(e) => handleCardClick(e, shortcut, displayedPersonal)}
                       onContextMenu={(e) => handleShortcutContextMenu(e, shortcut)}
                       className={cn(
-                        "group relative flex flex-col items-center text-center p-3 sm:p-4 rounded-2xl cursor-pointer active:cursor-grabbing select-none border focus:outline-none",
+                        "group relative flex flex-col items-center text-center p-3 sm:p-4 rounded-2xl cursor-pointer active:cursor-grabbing select-none border focus:outline-none focus-visible:ring-2 focus-visible:ring-purple-400",
                         isGridDragging
                           ? "transition-[background-color,border-color,box-shadow,opacity] duration-200"
                           : "transition-all duration-300",

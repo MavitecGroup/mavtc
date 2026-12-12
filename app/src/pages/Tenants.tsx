@@ -9,9 +9,11 @@ import {
   X,
   ArrowRight,
   CheckCircle,
+  Download,
 } from 'lucide-react';
 import { tenantService } from '../services/tenantService';
 import { useTenant } from '../store/TenantContext';
+import { downloadCsv } from '../utils/csvExport';
 import type { Tenant } from '../types';
 
 export function Tenants() {
@@ -100,16 +102,37 @@ export function Tenants() {
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            resetForm();
-            setModalOpen(true);
-          }}
-          className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-sm shadow-sky-600/20 transition-all cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>Nova Empresa Cliente</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (tenants.length === 0) {
+                toast.info('Nenhuma empresa para exportar.');
+                return;
+              }
+              downloadCsv(
+                `empresas-mavtc-${new Date().toISOString().slice(0, 10)}.csv`,
+                ['ID', 'Nome', 'Slug', 'Logo URL'],
+                tenants.map((t) => [t.id, t.name, t.slug, t.logo_url || ''])
+              );
+              toast.success(`${tenants.length} empresa(s) exportada(s) em CSV!`);
+            }}
+            className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition-all cursor-pointer"
+          >
+            <Download className="w-4 h-4" />
+            <span>Exportar CSV</span>
+          </button>
+          <button
+            onClick={() => {
+              resetForm();
+              setModalOpen(true);
+            }}
+            className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-sm shadow-sky-600/20 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Nova Empresa Cliente</span>
+          </button>
+        </div>
       </div>
 
       {/* Grid de Empresas */}
