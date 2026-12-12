@@ -650,7 +650,7 @@ export function DesktopWorkspace() {
       if (selectedGrupo !== "todos" && (s.grupo || "Geral") !== selectedGrupo) return;
       if (s.categoria) set.add(s.categoria);
     });
-    return ["todos", ...Array.from(set)];
+    return Array.from(set);
   }, [personalShortcuts, selectedGrupo]);
 
   // Filtragem da Área Principal (favoritos fixados no topo)
@@ -2701,14 +2701,14 @@ export function DesktopWorkspace() {
                 </div>
               )}
 
-              {personalCategories.length > 1 && (
+              {personalCategories.length > 0 && (
                 <div className="w-full flex flex-wrap items-center gap-2 pt-1">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mr-1">Subcategoria:</span>
                   {personalCategories.map((cat) => {
                     const isDraggingPersonal = Boolean(
                       dragSession && !dragSession.isPrincipal && !dragSession.settling
                     );
-                    const canDropHere = isDraggingPersonal && cat !== "todos";
+                    const canDropHere = isDraggingPersonal;
                     const isHovered =
                       activePillHover?.field === "categoria" &&
                       activePillHover?.name === cat &&
@@ -2721,21 +2721,20 @@ export function DesktopWorkspace() {
                       <button
                         key={cat}
                         type="button"
-                        data-drop-field={cat !== "todos" ? "categoria" : undefined}
-                        data-drop-name={cat !== "todos" ? cat : undefined}
-                        data-drop-principal={cat !== "todos" ? "false" : undefined}
-                        draggable={cat !== "todos"}
+                        data-drop-field="categoria"
+                        data-drop-name={cat}
+                        data-drop-principal="false"
+                        draggable
                         onDragStart={(e) => handleSubcategoryDragStart(e, cat, false)}
                         onDragEnd={handleSubcategoryDragEnd}
                         onClick={() => {
                           if (justDraggedRef.current) return;
-                          setSelectedCategory(cat);
+                          setSelectedCategory((prev) => (prev === cat ? "todos" : cat));
                         }}
                         onDragOver={(e) => handleCategoryDragOver(e, "categoria", cat, false)}
                         onDragLeave={() => handleCategoryDragLeave("categoria", cat, false)}
                         onDrop={(e) => handleCategoryDrop(e, "categoria", cat, false)}
                         onContextMenu={(e) => {
-                          if (cat === "todos") return;
                           e.preventDefault();
                           e.stopPropagation();
                           setContextMenu(null);
@@ -2757,7 +2756,7 @@ export function DesktopWorkspace() {
                             : "bg-slate-200/70 text-slate-600 hover:text-slate-900 hover:bg-slate-300/80 dark:bg-white/5 dark:text-slate-400 dark:hover:text-white dark:hover:bg-white/10",
                           canDropHere && !isHovered && "ring-1 ring-dashed ring-indigo-400/60"
                         )}
-                        title={cat !== "todos" ? "Arraste para uma Categoria acima ou clique direito para renomear/excluir" : undefined}
+                        title="Arraste para uma Categoria acima ou clique direito para renomear/excluir"
                       >
                         {cat}
                       </button>
